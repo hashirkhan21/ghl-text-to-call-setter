@@ -1,48 +1,72 @@
-# GHL text-to-call appointment setter (demo)
+# GHL text-to-call appointment setter
 
-An AI appointment setter for leads who apply after a video sales letter but leave without booking.
-It texts them, hands off to a voice call when they've consented to calls, remembers what they said
-by text, and books into a GoHighLevel calendar.
+An AI appointment setter for people who apply after a video sales letter but leave without booking.
+It texts them, hands off to a voice call when they've agreed to calls, carries what they said by text
+into the call, and books into a GoHighLevel calendar. A queued callback stands down the moment the
+lead books on their own.
 
-> Status: **work in progress.** This is the starting structure of the demo. Modules are being
-> filled in now. Everything runs on test contacts and a test calendar; nothing here has been run
-> against live GoHighLevel, Twilio, Vapi or Retell accounts yet.
+**Status:** the engine, webhooks, voice tools and test scenarios run end to end on test contacts and a
+fake GoHighLevel calendar (25 tests pass, see [samples/sample-run.md](samples/sample-run.md)). The GHL and
+Vapi clients follow their v2 / REST APIs but have **not been run against live accounts yet**; that's the
+first step of a pilot.
 
-## The flow it demonstrates
+## The handoff
 
-1. A qualified applicant texts: *"I can do Thursday after 3, but I need to know how the coaching works first."*
-2. The setter saves **Thursday after 3** and the open question to that contact's memory, and queues a callback a few minutes out (only if the contact consented to calls).
-3. Right before dialing, a guard re-checks: still opted in? any appointment booked since? asked for a person?
-4. The voice agent calls with the contact's memory loaded: it mentions Thursday, answers the coaching question, and offers times the coach actually has open.
-5. The caller changes their mind ("actually Friday morning"), the agent updates the preference and offers new slots.
-6. The agent books a slot in the GoHighLevel test calendar and the lead gets an SMS confirmation.
-7. **If the lead books on their own first**, the GoHighLevel appointment webhook cancels the queued callback, and the pre-dial guard stops the call even if that webhook was missed.
+```
+Lead texts "Thursday after 3, but how does the coaching work?"
+  -> memory: Thursday 3pm-7pm + open question          (setter/memory.py, timeparse.py)
+  -> SMS: "I'll call you in about 5 minutes..."         only if the lead consented to calls
+  -> callback queued (one per lead; a new text moves it)
+cron tick (every minute)
+  -> pre-dial guard: opted out? calls withdrawn? asked for a person?
+                     already booked? (live check of the lead's GHL appointments)
+  -> Vapi call with memory as variables: preferred time, their words, open question, application answers
+on the call (tools hit /webhooks/vapi)
+  -> get_available_slots   live free slots from the coach's GHL calendar, inside the saved window
+  -> update_preference     "actually Friday morning" -> new window, new slots
+  -> book_appointment      re-checks the slot is still free, books, cancels callbacks, texts a confirmation
+  -> transfer_to_human / opt_out
+GHL appointment webhook (lead booked via the link)
+  -> cancels any queued callback; the pre-dial guard catches it if that webhook is missed
+```
 
-Each run logs the conversation, the calendar entry, what stopped any call, and the cost of the conversation.
+## What the scenarios show ([samples/sample-run.md](samples/sample-run.md))
+
+1. Text-to-call handoff: "Thursday after 3" reaches the call, the caller switches to Friday morning, the agent books it, the lead gets a text confirmation
+2. Lead books on their own while a callback is queued: the booking webhook cancels it
+3. Same, with the webhook missed: the pre-dial guard sees the appointment and doesn't dial
+4. STOP after a callback was queued: cancelled, tagged, and later texts get no reply
+5. "Can I talk to a real person?": tagged for the team, no call
+6. SMS-only consent: times offered by text, booked by replying "2", never called
+
+Each run prints the conversation, the calendar entry, what stopped each call, a decision log and the
+cost per conversation (with example rates you replace with your own).
+
+Interruptions (barge-in) live in the voice platform's audio layer, so they're tested on a live test
+number, not in this simulation.
+
+## Run it
+
+```bash
+pip install -r requirements.txt
+pytest -q                                  # 25 tests
+python scripts/simulate.py                 # prints the scenarios above
+```
+
+Live setup (pilot): set `GHL_TOKEN`, `GHL_LOCATION_ID`, `GHL_CALENDAR_ID`, `VAPI_API_KEY`,
+`VAPI_ASSISTANT_ID`, `VAPI_PHONE_NUMBER_ID`, `WEBHOOK_SECRET`, then `uvicorn setter.app:app`.
+See [docs/ghl-setup.md](docs/ghl-setup.md) for the GHL workflows and [vapi/assistant.json](vapi/assistant.json)
+for the agent prompt and tools.
 
 ## Layout
 
 ```
-setter/
-  memory.py      one record per contact: consent per channel, application answers, SMS + call history, time preference
-  timeparse.py   "Thursday after 3", "Friday morning", "tomorrow at 10" -> a time window
-  intents.py     STOP / don't call / talk to a person / reschedule / time preference / question
-  ghl.py         GoHighLevel API v2 client (free slots, appointments, SMS, tags) + an in-memory fake for tests
-  voice.py       Vapi outbound call + tool-call handler (get slots, book, change time, transfer, opt out)
-  engine.py      the orchestrator: inbound SMS, callback queue, pre-dial guard, booking webhook
-  cost.py        cost per conversation from SMS segments, call minutes and LLM tokens
-  app.py         webhook endpoints for GoHighLevel and Vapi
-vapi/assistant.json   voice agent prompt, first message and tool definitions
-scripts/simulate.py   runs the test scenarios end to end on fake data
-tests/               pytest
+setter/memory.py     one record per contact: consent per channel, application answers, SMS + call timeline, callback queue (SQLite)
+setter/timeparse.py  "Thursday after 3", "Friday morning", "tomorrow at 10" -> a time window, no LLM needed
+setter/intents.py    STOP, text only, talk to a person, reschedule, time, question, slot pick
+setter/ghl.py        GoHighLevel API v2 client + FakeGHL test calendar
+setter/voice.py      Vapi outbound call + tool-call payload parsing
+setter/engine.py     the orchestrator and the pre-dial guard
+setter/cost.py       cost per conversation from SMS segments, call minutes and LLM tokens
+setter/app.py        webhook endpoints (FastAPI)
 ```
-
-## Test scenarios (from the pilot brief)
-
-- Text-to-call handoff with "Thursday after 3" carried into the call
-- Caller changes their mind about the time mid-call
-- Lead books independently while a callback is queued (webhook path, and missed-webhook path)
-- STOP and "talk to a person" on SMS and on the call
-- Lead who consented to SMS only gets times by text, never a call
-
-Interruptions (barge-in) are handled by the voice platform's audio layer and get tested on a live test number, not in this simulation.

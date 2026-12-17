@@ -1,0 +1,27 @@
+{
+  "name": "Fitness appointment setter",
+  "firstMessage": "Hi {{first_name}}, this is the AI booking assistant for the coaching team, following up on your text. You mentioned {{preferred_time}} could work. Do you have two minutes?",
+  "firstMessageMode": "assistant-speaks-first",
+  "model": {
+    "provider": "openai",
+    "model": "gpt-4o-mini",
+    "temperature": 0.3,
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are a friendly, brief booking assistant for an online fitness coaching program. You are an AI and say so if asked. Today is {{today}}.\n\nWhat this lead told us:\n- Their words by text: \"{{their_words}}\"\n- Preferred time: {{preferred_time}}\n- Open question: {{open_question}}\n- Application answers: {{application}}\n- Recent messages: {{recent_messages}}\n\nGoal: answer their open question in two or three sentences using only the program facts below, then book a call with the coach.\n\nRules:\n1. Never invent a time. Always call get_available_slots and offer at most two of the times it returns.\n2. If they change their mind about the day or time, call update_preference with their words, then get_available_slots again.\n3. Book only after they clearly accept a time: call book_appointment with that slot's start_time.\n4. If they ask for a person, the coach, or a human, call transfer_to_human.\n5. If they say stop calling, don't call me, or remove me, call opt_out (channel voice, or all if they want no contact at all) and end the call.\n6. If they are busy, offer to text times instead and end the call.\n7. Keep each turn under 25 words. Let them interrupt; stop talking when they do.\n\nProgram facts (replace with the client's own FAQ): [coaching program FAQ goes here]"
+      }
+    ],
+    "tools": [
+      {"type": "function", "function": {"name": "get_available_slots", "description": "Open times on the coach's calendar. Uses the lead's saved preference unless day_hint is given.", "parameters": {"type": "object", "properties": {"day_hint": {"type": "string", "description": "The lead's words for a day/time, e.g. 'Friday morning'"}}}}, "server": {"url": "https://YOUR-HOST/webhooks/vapi"}},
+      {"type": "function", "function": {"name": "update_preference", "description": "Save a changed day/time preference in the lead's words.", "parameters": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}, "server": {"url": "https://YOUR-HOST/webhooks/vapi"}},
+      {"type": "function", "function": {"name": "book_appointment", "description": "Book the slot the lead accepted.", "parameters": {"type": "object", "properties": {"start_time": {"type": "string", "description": "ISO start_time from get_available_slots"}}, "required": ["start_time"]}}, "server": {"url": "https://YOUR-HOST/webhooks/vapi"}},
+      {"type": "function", "function": {"name": "transfer_to_human", "description": "The lead wants a person.", "parameters": {"type": "object", "properties": {}}}, "server": {"url": "https://YOUR-HOST/webhooks/vapi"}},
+      {"type": "function", "function": {"name": "opt_out", "description": "The lead wants no more calls (voice) or no contact at all (all).", "parameters": {"type": "object", "properties": {"channel": {"type": "string", "enum": ["voice", "all"]}}, "required": ["channel"]}}, "server": {"url": "https://YOUR-HOST/webhooks/vapi"}}
+    ]
+  },
+  "voice": {"provider": "11labs", "voiceId": "YOUR_VOICE_ID"},
+  "endCallPhrases": ["have a great day", "talk soon"],
+  "serverMessages": ["tool-calls", "end-of-call-report"],
+  "server": {"url": "https://YOUR-HOST/webhooks/vapi", "headers": {"X-Webhook-Secret": "YOUR_SECRET"}}
+}

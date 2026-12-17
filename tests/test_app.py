@@ -1,0 +1,45 @@
+from datetime import timedelta
+
+from fastapi.testclient import TestClient
+
+from conftest import NOW
+from setter.app import create_app
+from setter.cost import Rates, Usage, sms_segments
+
+
+def client(world, now=NOW):
+    eng = world[0]
+    return TestClient(create_app(eng, secret="s", clock=lambda: now)), {"X-Webhook-Secret": "s"}
+
+
+def test_rejects_missing_secret(world):
+    c, _ = client(world)
+    assert c.post("/webhooks/ghl/inbound-sms", json={"phone": "+15550000001", "message": "hi"}).status_code == 401
+
+
+def test_vapi_tool_call_payload_round_trip(world):
+    c, h = client(world)
+    c.post("/webhooks/ghl/inbound-sms", headers=h, json={"phone": "+15550000001", "message": "Thursday after 3"})
+    r = c.post("/webhooks/vapi", headers=h, json={"message": {
+        "type": "tool-calls", "call": {"customer": {"number": "+15550000001"}},
+        "toolCallList": [{"id": "abc", "type": "function",
+                          "function": {"name": "get_available_slots", "arguments": "{}"}}]}})
+    body = r.json()
+    assert body["results"][0]["toolCallId"] == "abc"
+    assert "Thu Jan 7" in body["results"][0]["result"]
+
+
+def test_end_of_call_report_records_usage(world):
+    c, h = client(world)
+    c.post("/webhooks/vapi", headers=h, json={"message": {
+        "type": "end-of-call-report", "call": {"customer": {"number": "+15550000001"}},
+        "durationSeconds": 95, "cost": 0.21}})
+    u = world[0].usage["c1"]
+    assert u.call_seconds == 95 and u.platform_reported_cost == 0.21
+
+
+def test_cost_math():
+    r = Rates(0.01, 0.10, 0.5, 1.5)
+    u = Usage(sms_segments=3, call_seconds=61, llm_input_tokens=2000, llm_output_tokens=1000)
+    assert u.cost(r) == {"sms": 0.03, "voice": 0.2, "llm": 2.5, "total": 2.73}
+    assert sms_segments("x" * 160) == 1 and sms_segments("x" * 161) == 2 and sms_segments("é" * 71) == 2

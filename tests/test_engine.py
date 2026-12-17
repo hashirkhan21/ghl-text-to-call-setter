@@ -1,0 +1,128 @@
+from datetime import datetime, timedelta
+
+from conftest import NOW, TZ
+
+J, A = "+15550000001", "+15550000002"
+
+
+def test_text_queues_callback_and_call_carries_memory(world):
+    eng, ghl, voice, mem = world
+    assert eng.on_inbound_sms(J, "I can do Thursday after 3, but how does the coaching work?", NOW) == "callback_queued"
+    assert eng.run_due_callbacks(NOW + timedelta(minutes=4)) == []  # not due yet
+    eng.run_due_callbacks(NOW + timedelta(minutes=5))
+    assert len(voice.calls) == 1
+    v = voice.calls[0]["variables"]
+    assert v["preferred_time"] == "Thursday between 3pm and 7pm"
+    assert "coaching" in v["open_question"]
+
+
+def test_second_text_moves_the_callback_instead_of_adding_one(world):
+    eng, *_ , mem = world
+    eng.on_inbound_sms(J, "Thursday after 3", NOW)
+    eng.on_inbound_sms(J, "actually Friday morning", NOW + timedelta(minutes=2))
+    assert len(mem.queued("c1")) == 1
+    assert mem.get("c1").window_start.day == 8
+
+
+def test_independent_booking_webhook_cancels_callback(world):
+    eng, ghl, voice, mem = world
+    eng.on_inbound_sms(J, "Thursday after 3", NOW)
+    ghl.create_appointment("cal", "c1", datetime(2027, 1, 7, 16, tzinfo=TZ), datetime(2027, 1, 7, 16, 30, tzinfo=TZ), "x")
+    assert eng.on_appointment_webhook({"contact_id": "c1", "calendar": {"appointmentStatus": "confirmed"}}, NOW) == "cancelled_1"
+    eng.run_due_callbacks(NOW + timedelta(minutes=10))
+    assert voice.calls == []
+    assert mem.all_callbacks("c1")[0].reason == "lead booked independently (calendar webhook)"
+
+
+def test_missed_webhook_still_stopped_by_pre_dial_guard(world):
+    eng, ghl, voice, mem = world
+    eng.on_inbound_sms(J, "Thursday after 3", NOW)
+    ghl.create_appointment("cal", "c1", datetime(2027, 1, 7, 16, tzinfo=TZ), datetime(2027, 1, 7, 16, 30, tzinfo=TZ), "x")
+    res = eng.run_due_callbacks(NOW + timedelta(minutes=5))
+    assert voice.calls == [] and "already booked" in res[0][1]
+
+
+def test_cancelled_appointment_webhook_does_not_cancel_callback(world):
+    eng, *_ , mem = world
+    eng.on_inbound_sms(J, "Thursday after 3", NOW)
+    assert eng.on_appointment_webhook({"contact_id": "c1", "appointmentStatus": "cancelled"}, NOW) == "ignored"
+    assert len(mem.queued("c1")) == 1
+
+
+def test_stop_cancels_and_silences(world):
+    eng, ghl, voice, mem = world
+    eng.on_inbound_sms(J, "Thursday after 3", NOW)
+    sent = len(ghl.sms)
+    assert eng.on_inbound_sms(J, "STOP", NOW) == "opted_out"
+    assert eng.on_inbound_sms(J, "friday?", NOW) == "ignored_opted_out"
+    eng.run_due_callbacks(NOW + timedelta(hours=1))
+    assert voice.calls == [] and len(ghl.sms) == sent
+    assert "ai-setter-opted-out" in ghl.tags["c1"]
+
+
+def test_text_only_withdraws_voice_consent(world):
+    eng, ghl, voice, mem = world
+    eng.on_inbound_sms(J, "Thursday after 3", NOW)
+    eng.on_inbound_sms(J, "text only please, don't call", NOW)
+    eng.run_due_callbacks(NOW + timedelta(minutes=10))
+    assert voice.calls == [] and mem.get("c1").consent_voice is False
+
+
+def test_person_request_tags_and_cancels(world):
+    eng, ghl, voice, mem = world
+    eng.on_inbound_sms(J, "Thursday after 3", NOW)
+    assert eng.on_inbound_sms(J, "can I talk to a real person", NOW) == "handed_to_human"
+    eng.run_due_callbacks(NOW + timedelta(minutes=10))
+    assert voice.calls == [] and "ai-setter-needs-human" in ghl.tags["c1"]
+
+
+def test_sms_only_contact_gets_slots_by_text_and_books_by_number(world):
+    eng, ghl, voice, mem = world
+    assert eng.on_inbound_sms(A, "Friday after 2", NOW) == "slots_offered_by_sms"
+    assert "Reply 1, 2 or 3" in ghl.sms[-1]["message"]
+    assert eng.on_inbound_sms(A, "2", NOW) == "booked"
+    assert ghl.appointments[0]["startTime"] == "2027-01-08T15:00:00-06:00"
+    assert voice.calls == []
+
+
+def test_voice_tools_change_of_mind_and_booking(world):
+    eng, ghl, voice, mem = world
+    eng.on_inbound_sms(J, "Thursday after 3", NOW)
+    eng.run_due_callbacks(NOW + timedelta(minutes=5))
+    t = NOW + timedelta(minutes=6)
+    assert "Thu Jan 7 at 3 PM" in eng.handle_tool(J, "get_available_slots", {}, t)
+    assert "Friday" in eng.handle_tool(J, "update_preference", {"text": "friday morning instead"}, t)
+    assert "Fri Jan 8 at 9 AM" in eng.handle_tool(J, "get_available_slots", {}, t)
+    assert eng.handle_tool(J, "book_appointment", {"start_time": "2027-01-08T09:00:00-06:00"}, t).startswith("Booked")
+    assert "You're booked" in ghl.sms[-1]["message"]
+    eng.on_call_ended(J, t, 120)
+    assert [c.status for c in mem.all_callbacks("c1")] == ["done"]
+
+
+def test_booking_a_taken_slot_is_refused(world):
+    eng, ghl, *_ = world
+    start = datetime(2027, 1, 8, 9, tzinfo=TZ)
+    ghl.create_appointment("cal", "someone-else", start, start + timedelta(minutes=30), "x")
+    assert "just taken" in eng.handle_tool(J, "book_appointment", {"start_time": start.isoformat()}, NOW)
+
+
+def test_already_booked_lead_is_not_called_again(world):
+    eng, ghl, voice, mem = world
+    ghl.create_appointment("cal", "c1", datetime(2027, 1, 7, 16, tzinfo=TZ), datetime(2027, 1, 7, 16, 30, tzinfo=TZ), "x")
+    assert eng.on_inbound_sms(J, "what should I bring thursday after 3?", NOW) == "already_booked"
+    assert mem.queued("c1") == []
+
+
+def test_callback_outside_calling_hours_is_deferred(world):
+    eng, *_ , mem = world
+    late = datetime(2027, 1, 5, 21, 0, tzinfo=TZ)
+    eng.on_inbound_sms(J, "Thursday after 3", late)
+    assert eng.run_due_callbacks(late + timedelta(minutes=5)) == [("Jordan", "deferred")]
+    assert mem.queued("c1")[0].due_at == datetime(2027, 1, 6, 9, 0, tzinfo=TZ)
+
+
+def test_opt_out_on_call(world):
+    eng, *_ , mem = world
+    eng.handle_tool(J, "opt_out", {"channel": "voice"}, NOW)
+    c = mem.get("c1")
+    assert c.consent_voice is False and c.opted_out is False
