@@ -13,15 +13,125 @@
       }
     ],
     "tools": [
-      {"type": "function", "function": {"name": "get_available_slots", "description": "Open times on the coach's calendar. Uses the lead's saved preference unless day_hint is given.", "parameters": {"type": "object", "properties": {"day_hint": {"type": "string", "description": "The lead's words for a day/time, e.g. 'Friday morning'"}}}}, "server": {"url": "https://YOUR-HOST/webhooks/vapi"}},
-      {"type": "function", "function": {"name": "update_preference", "description": "Save a changed day/time preference in the lead's words.", "parameters": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}, "server": {"url": "https://YOUR-HOST/webhooks/vapi"}},
-      {"type": "function", "function": {"name": "book_appointment", "description": "Book the slot the lead accepted.", "parameters": {"type": "object", "properties": {"start_time": {"type": "string", "description": "ISO start_time from get_available_slots"}}, "required": ["start_time"]}}, "server": {"url": "https://YOUR-HOST/webhooks/vapi"}},
-      {"type": "function", "function": {"name": "transfer_to_human", "description": "The lead wants a person.", "parameters": {"type": "object", "properties": {}}}, "server": {"url": "https://YOUR-HOST/webhooks/vapi"}},
-      {"type": "function", "function": {"name": "opt_out", "description": "The lead wants no more calls (voice) or no contact at all (all).", "parameters": {"type": "object", "properties": {"channel": {"type": "string", "enum": ["voice", "all"]}}, "required": ["channel"]}}, "server": {"url": "https://YOUR-HOST/webhooks/vapi"}}
+      {
+        "type": "function",
+        "function": {
+          "name": "get_available_slots",
+          "description": "Open times on the coach's calendar. Uses the lead's saved preference unless day_hint is given.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "day_hint": {
+                "type": "string",
+                "description": "The lead's words for a day/time, e.g. 'Friday morning'"
+              }
+            }
+          }
+        },
+        "server": {
+          "url": "https://YOUR-HOST/webhooks/vapi"
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "update_preference",
+          "description": "Save a changed day/time preference in the lead's words.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          }
+        },
+        "server": {
+          "url": "https://YOUR-HOST/webhooks/vapi"
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "book_appointment",
+          "description": "Book the slot the lead accepted. If they already have an appointment, this moves it instead of adding a second one.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "start_time": {
+                "type": "string",
+                "description": "ISO start_time from get_available_slots"
+              }
+            },
+            "required": [
+              "start_time"
+            ]
+          }
+        },
+        "server": {
+          "url": "https://YOUR-HOST/webhooks/vapi"
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "transfer_to_human",
+          "description": "The lead wants a person.",
+          "parameters": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        "server": {
+          "url": "https://YOUR-HOST/webhooks/vapi"
+        }
+      },
+      {
+        "type": "function",
+        "function": {
+          "name": "opt_out",
+          "description": "The lead wants no more calls (voice) or no contact at all (all).",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "channel": {
+                "type": "string",
+                "enum": [
+                  "voice",
+                  "all"
+                ]
+              }
+            },
+            "required": [
+              "channel"
+            ]
+          }
+        },
+        "server": {
+          "url": "https://YOUR-HOST/webhooks/vapi"
+        }
+      }
     ]
   },
-  "voice": {"provider": "11labs", "voiceId": "YOUR_VOICE_ID"},
-  "endCallPhrases": ["have a great day", "talk soon"],
-  "serverMessages": ["tool-calls", "end-of-call-report"],
-  "server": {"url": "https://YOUR-HOST/webhooks/vapi", "headers": {"X-Webhook-Secret": "YOUR_SECRET"}}
+  "voice": {
+    "provider": "11labs",
+    "voiceId": "YOUR_VOICE_ID"
+  },
+  "endCallPhrases": [
+    "have a great day",
+    "talk soon"
+  ],
+  "serverMessages": [
+    "tool-calls",
+    "end-of-call-report"
+  ],
+  "server": {
+    "url": "https://YOUR-HOST/webhooks/vapi",
+    "headers": {
+      "X-Webhook-Secret": "YOUR_SECRET"
+    }
+  }
 }

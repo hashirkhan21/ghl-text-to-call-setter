@@ -54,3 +54,32 @@ def test_cost_math():
     u = Usage(sms_segments=3, call_seconds=61, llm_input_tokens=2000, llm_output_tokens=1000)
     assert u.cost(r) == {"sms": 0.03, "voice": 0.2, "llm": 2.5, "total": 2.73}
     assert sms_segments("x" * 160) == 1 and sms_segments("x" * 161) == 2 and sms_segments("é" * 71) == 2
+
+
+def test_retell_function_and_call_ended(world):
+    c, _ = client(world)
+    q = "?secret=s"  # Retell custom functions can carry the secret on the URL
+    c.post("/webhooks/ghl/inbound-sms" + q, json={"phone": "+15550000001", "message": "Thursday after 3"})
+    call = {"call_id": "r1", "direction": "outbound", "to_number": "+15550000001", "from_number": "+15559990000"}
+    r = c.post("/webhooks/retell/function" + q, json={"name": "get_available_slots", "args": {}, "call": call})
+    assert "Thu Jan 7" in r.json()["result"]
+    r = c.post("/webhooks/retell/function" + q, json={
+        "name": "book_appointment", "args": {"start_time": "2027-01-07T15:00:00-06:00"}, "call": call})
+    assert "Booked" in r.json()["result"] or "booked" in r.json()["result"]
+    c.post("/webhooks/retell/events" + q, json={"event": "call_ended", "call": {
+        **call, "duration_ms": 95000, "disconnection_reason": "user_hangup", "transcript": "...",
+        "call_cost": {"combined_cost": 21}}})
+    u = world[0].usage["c1"]
+    assert u.call_seconds == 95 and u.platform_reported_cost == 0.21
+    assert c.post("/webhooks/retell/events?secret=wrong", json={}).status_code == 401
+
+
+def test_retell_no_answer_is_a_missed_call(world):
+    eng, ghl, voice, mem = world
+    c, _ = client(world)
+    eng.on_inbound_sms("+15550000001", "Thursday after 3", NOW)
+    eng.run_due_callbacks(NOW + timedelta(minutes=5))
+    c.post("/webhooks/retell/events?secret=s", json={"event": "call_ended", "call": {
+        "direction": "outbound", "to_number": "+15550000001", "duration_ms": 0,
+        "disconnection_reason": "dial_no_answer"}})
+    assert len(mem.queued("c1")) == 1 and ghl.sms[-1]["message"].startswith("Sorry I missed you")

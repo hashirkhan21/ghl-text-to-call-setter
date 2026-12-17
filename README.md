@@ -7,7 +7,7 @@ lead books on their own.
 
 **Status:** the engine, webhooks, voice tools and test scenarios run end to end on test contacts and a
 fake GoHighLevel calendar (all tests pass, see [samples/sample-run.md](samples/sample-run.md)). The GHL and
-Vapi clients follow their v2 / REST APIs but have **not been run against live accounts yet**; that's the
+Vapi/Retell clients follow their APIs but have **not been run against live accounts yet**; that's the
 first step of a pilot.
 
 ## The handoff
@@ -64,6 +64,9 @@ Live setup (pilot): set `GHL_TOKEN`, `GHL_LOCATION_ID`, `GHL_CALENDAR_ID`, `VAPI
 See [docs/ghl-setup.md](docs/ghl-setup.md) for the GHL workflows and [vapi/assistant.json](vapi/assistant.json)
 for the agent prompt and tools.
 
+**Retell instead of Vapi:** set `VOICE_PROVIDER=retell`, `RETELL_API_KEY` and `RETELL_FROM_NUMBER`; the same
+five tools and memory are used. Setup in [retell/README.md](retell/README.md). Also not live-tested yet.
+
 ## Layout
 
 ```
@@ -71,7 +74,7 @@ setter/memory.py     one record per contact: consent per channel, application an
 setter/timeparse.py  "Thursday after 3", "Friday morning", "tomorrow at 10" -> a time window, no LLM needed
 setter/intents.py    STOP, text only, talk to a person, reschedule, time, question, slot pick
 setter/ghl.py        GoHighLevel API v2 client + FakeGHL test calendar
-setter/voice.py      Vapi outbound call + tool-call payload parsing
+setter/voice.py      Vapi and Retell outbound calls + their tool-call / call-ended payloads
 setter/http.py       retries: 429 on any call (honours Retry-After), 5xx/network only on reads and updates,
                      never on a booking, SMS or dial, so a flaky API can't double-book or double-text
 setter/engine.py     the orchestrator and the pre-dial guard

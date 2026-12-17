@@ -3,11 +3,15 @@
   POST /webhooks/ghl/inbound-sms   GHL workflow "Customer Replied" -> custom webhook (phone, message)
   POST /webhooks/ghl/appointment   GHL workflow "Appointment Status" or the AppointmentCreate webhook
   POST /webhooks/vapi              Vapi server URL: tool-calls and end-of-call-report
+  POST /webhooks/retell/function   Retell custom functions (same five tools)
+  POST /webhooks/retell/events     Retell agent webhook: call_ended
   POST /tasks/run-callbacks        call every minute from a cron
-Requests must carry the shared secret in X-Webhook-Secret.
+Requests must carry the shared secret in X-Webhook-Secret, or as ?secret= on the URL where a
+platform can't add headers. VOICE_PROVIDER=vapi (default) or retell picks who places the calls.
 """
 from __future__ import annotations
 
+import hmac
 import os
 from datetime import datetime, timezone
 
@@ -16,14 +20,20 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from .engine import Engine
 from .ghl import GHLClient
 from .memory import Memory
-from .voice import VapiClient, parse_tool_calls
+from .voice import RetellClient, VapiClient, parse_retell_call_ended, parse_retell_function, parse_tool_calls
+
+
+def build_voice():
+    if os.environ.get("VOICE_PROVIDER", "vapi").lower() == "retell":
+        return RetellClient(os.environ["RETELL_API_KEY"], os.environ["RETELL_FROM_NUMBER"],
+                            os.environ.get("RETELL_AGENT_ID"))
+    return VapiClient(os.environ["VAPI_API_KEY"], os.environ["VAPI_ASSISTANT_ID"], os.environ["VAPI_PHONE_NUMBER_ID"])
 
 
 def build_engine() -> Engine:
     return Engine(Memory(os.environ.get("SETTER_DB", "setter.db")),
                   GHLClient(os.environ["GHL_TOKEN"], os.environ["GHL_LOCATION_ID"]),
-                  VapiClient(os.environ["VAPI_API_KEY"], os.environ["VAPI_ASSISTANT_ID"],
-                             os.environ["VAPI_PHONE_NUMBER_ID"]),
+                  build_voice(),
                   calendar_id=os.environ["GHL_CALENDAR_ID"], tz=os.environ.get("COACH_TZ", "America/Chicago"))
 
 
@@ -38,13 +48,14 @@ def create_app(engine: Engine | None = None, secret: str | None = None, clock=No
             state["engine"] = build_engine()
         return state["engine"]
 
-    def check(token: str | None):
-        if not secret or token != secret:
+    def check(token: str | None, req: Request | None = None):
+        token = token or (req.query_params.get("secret") if req else None)
+        if not secret or not token or not hmac.compare_digest(token, secret):
             raise HTTPException(401, "bad secret")
 
     @app.post("/webhooks/ghl/inbound-sms")
     async def inbound_sms(req: Request, x_webhook_secret: str | None = Header(None)):
-        check(x_webhook_secret)
+        check(x_webhook_secret, req)
         body = await req.json()
         phone = body.get("phone") or body.get("contact", {}).get("phone")
         text = body.get("message") or body.get("body") or ""
@@ -54,12 +65,12 @@ def create_app(engine: Engine | None = None, secret: str | None = None, clock=No
 
     @app.post("/webhooks/ghl/appointment")
     async def appointment(req: Request, x_webhook_secret: str | None = Header(None)):
-        check(x_webhook_secret)
+        check(x_webhook_secret, req)
         return {"result": eng().on_appointment_webhook(await req.json(), clock())}
 
     @app.post("/webhooks/vapi")
     async def vapi(req: Request, x_webhook_secret: str | None = Header(None)):
-        check(x_webhook_secret)
+        check(x_webhook_secret, req)
         payload = await req.json()
         msg = payload.get("message", payload)
         if msg.get("type") == "tool-calls":
@@ -74,9 +85,24 @@ def create_app(engine: Engine | None = None, secret: str | None = None, clock=No
                                 msg.get("cost"), ended_reason=msg.get("endedReason"))
         return {"ok": True}
 
+    @app.post("/webhooks/retell/function")
+    async def retell_function(req: Request, x_webhook_secret: str | None = Header(None)):
+        check(x_webhook_secret, req)
+        phone, name, args = parse_retell_function(await req.json())
+        return {"result": eng().handle_tool(phone, name, args, clock())}
+
+    @app.post("/webhooks/retell/events")
+    async def retell_events(req: Request, x_webhook_secret: str | None = Header(None)):
+        check(x_webhook_secret, req)
+        ended = parse_retell_call_ended(await req.json())
+        if ended:
+            phone = ended.pop("phone")
+            eng().on_call_ended(phone, clock(), ended.pop("seconds"), ended.pop("transcript"), **ended)
+        return {"ok": True}
+
     @app.post("/tasks/run-callbacks")
-    async def run_callbacks(x_webhook_secret: str | None = Header(None)):
-        check(x_webhook_secret)
+    async def run_callbacks(req: Request, x_webhook_secret: str | None = Header(None)):
+        check(x_webhook_secret, req)
         return {"results": eng().run_due_callbacks(clock())}
 
     return app

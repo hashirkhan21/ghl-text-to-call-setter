@@ -113,3 +113,13 @@ def test_vapi_start_call_body(monkeypatch):
     assert seen[0]["url"] == "https://api.vapi.ai/call"
     assert seen[0]["body"] == {"assistantId": "asst", "phoneNumberId": "pn", "customer": {"number": "+15550000001"},
                                "assistantOverrides": {"variableValues": {"first_name": "Jordan"}}}
+
+
+def test_retell_create_phone_call_body(monkeypatch):
+    from setter.voice import RetellClient
+    seen = fake_urlopen(monkeypatch, {"call_id": "r_1"})
+    assert RetellClient("key", "+15559990000", "agent_1").start_call("+15550000001", {"first_name": "Jordan"}) == "r_1"
+    assert seen[0]["url"] == "https://api.retellai.com/v2/create-phone-call"
+    assert seen[0]["body"] == {"from_number": "+15559990000", "to_number": "+15550000001",
+                               "retell_llm_dynamic_variables": {"first_name": "Jordan"},
+                               "override_agent_id": "agent_1"}

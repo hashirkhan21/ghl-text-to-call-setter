@@ -24,7 +24,8 @@ def fmt_slot(s: datetime) -> str:
 
 # Call outcomes that mean nobody talked to the lead (Vapi endedReason / Retell disconnection_reason).
 NO_ANSWER = {"customer-did-not-answer", "customer-busy", "voicemail", "did-not-answer", "no-answer",
-             "busy", "failed-to-connect", "dial_no_answer", "dial_busy", "dial_failed", "voicemail_reached"}
+             "busy", "failed-to-connect", "dial_no_answer", "dial_busy", "dial_failed", "voicemail_reached",
+             "user_declined"}
 
 
 def missed(ended_reason: str | None, seconds: float) -> bool:
