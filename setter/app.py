@@ -59,8 +59,12 @@ def create_app(engine: Engine | None = None, secret: str | None = None, clock=No
         body = await req.json()
         phone = body.get("phone") or body.get("contact", {}).get("phone")
         text = body.get("message") or body.get("body") or ""
+        message_id = body.get("messageId") or body.get("message_id")
         if isinstance(text, dict):
+            message_id = message_id or text.get("id")
             text = text.get("body", "")
+        if message_id and not eng().m.first_time(str(message_id)):
+            return {"result": "duplicate_ignored"}  # a retried webhook must not queue or text twice
         return {"result": eng().on_inbound_sms(phone, text, clock())}
 
     @app.post("/webhooks/ghl/appointment")

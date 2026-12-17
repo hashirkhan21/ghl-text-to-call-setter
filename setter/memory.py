@@ -41,6 +41,7 @@ create table if not exists events (id integer primary key, contact_id text, at t
     direction text, text text);
 create table if not exists callbacks (id integer primary key, contact_id text, due_at text,
     status text, reason text);
+create table if not exists seen_messages (message_id text primary key);
 """
 
 
@@ -48,6 +49,10 @@ class Memory:
     def __init__(self, path: str = ":memory:"):
         self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self.db.executescript(SCHEMA)
+
+    def first_time(self, message_id: str) -> bool:
+        """True the first time a webhook's message id is seen; GHL may deliver the same reply twice."""
+        return self.db.execute("insert or ignore into seen_messages values (?)", (message_id,)).rowcount == 1
 
     # contacts
     def save(self, c: Contact) -> None:

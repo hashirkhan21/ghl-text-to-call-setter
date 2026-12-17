@@ -83,3 +83,11 @@ def test_retell_no_answer_is_a_missed_call(world):
         "direction": "outbound", "to_number": "+15550000001", "duration_ms": 0,
         "disconnection_reason": "dial_no_answer"}})
     assert len(mem.queued("c1")) == 1 and ghl.sms[-1]["message"].startswith("Sorry I missed you")
+
+
+def test_retried_sms_webhook_is_ignored(world):
+    c, h = client(world)
+    body = {"phone": "+15550000001", "message": "Thursday after 3", "messageId": "m-1"}
+    assert c.post("/webhooks/ghl/inbound-sms", headers=h, json=body).json()["result"] == "callback_queued"
+    assert c.post("/webhooks/ghl/inbound-sms", headers=h, json=body).json()["result"] == "duplicate_ignored"
+    assert len(world[1].sms) == 1
