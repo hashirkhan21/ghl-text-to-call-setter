@@ -26,3 +26,7 @@ def test_same_weekday_means_next_week_and_no_day_is_none():
     assert w("Tuesday after 2")[0].day == 12
     assert w("sometime after 3") is None
     assert w("how does the coaching work?") is None
+
+
+def test_last_day_named_wins():
+    assert w("can't do Thursday, how about Friday morning?")[0].day == 8

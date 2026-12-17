@@ -3,6 +3,7 @@
 Real endpoints (base https://services.leadconnectorhq.com, header Version: 2021-04-15):
   GET  /calendars/{calendarId}/free-slots?startDate=<ms>&endDate=<ms>&timezone=<tz>
   POST /calendars/events/appointments
+  PUT  /calendars/events/appointments/{eventId}
   GET  /contacts/{contactId}/appointments
   POST /conversations/messages            (type SMS, sent from the sub-account's number)
   POST /contacts/{contactId}/tags
@@ -46,6 +47,10 @@ class GHLClient:
             "startTime": start.isoformat(), "endTime": end.isoformat(), "title": title,
             "appointmentStatus": "confirmed"})
 
+    def update_appointment(self, appointment_id: str, start: datetime, end: datetime) -> dict:
+        return self._req("PUT", f"/calendars/events/appointments/{appointment_id}", {
+            "startTime": start.isoformat(), "endTime": end.isoformat()})
+
     def contact_appointments(self, contact_id: str) -> list[dict]:
         return self._req("GET", f"/contacts/{contact_id}/appointments").get("events", [])
 
@@ -85,6 +90,14 @@ class FakeGHL:
                 "startTime": start.isoformat(), "endTime": end.isoformat(), "title": title,
                 "appointmentStatus": "confirmed"}
         self.appointments.append(appt)
+        return appt
+
+    def update_appointment(self, appointment_id, start, end):
+        appt = next(a for a in self.appointments if a["id"] == appointment_id)
+        others = [a for a in self.appointments if a is not appt]
+        if start.isoformat() in {a["startTime"] for a in others} or start in self.busy:
+            raise ValueError("slot no longer free")
+        appt.update(startTime=start.isoformat(), endTime=end.isoformat())
         return appt
 
     def contact_appointments(self, contact_id):

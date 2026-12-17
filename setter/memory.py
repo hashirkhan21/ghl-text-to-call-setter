@@ -110,8 +110,9 @@ class Memory:
             self.set_callback(cb.id, "cancelled", reason)
         return len(cbs)
 
-    def finish_dialing(self, contact_id: str) -> None:
-        self.db.execute("update callbacks set status='done' where contact_id=? and status='dialing'", (contact_id,))
+    def finish_dialing(self, contact_id: str, status: str = "done", reason: str | None = None) -> None:
+        self.db.execute("update callbacks set status=?, reason=coalesce(?, reason) where contact_id=? "
+                        "and status='dialing'", (status, reason, contact_id))
 
     def all_callbacks(self, contact_id: str) -> list[Callback]:
         ids = self.db.execute("select id from callbacks where contact_id=? order by id", (contact_id,)).fetchall()

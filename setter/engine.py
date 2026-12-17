@@ -65,16 +65,33 @@ class Engine:
         return found[:limit]
 
     def book(self, c: Contact, start: datetime, now: datetime, via: str) -> dict:
-        appt = self.ghl.create_appointment(self.calendar_id, c.contact_id, start,
-                                           start + timedelta(minutes=self.slot_minutes),
-                                           f"Strategy call with {c.first_name} (booked by AI setter)")
+        end = start + timedelta(minutes=self.slot_minutes)
+        existing = self.upcoming(c, now)
+        if existing:  # a lead who's already booked gets their booking moved, never a second one
+            appt = self.ghl.update_appointment(existing[0]["id"], start, end)
+            action = f"moved from {fmt_slot(datetime.fromisoformat(existing[0]['startTime']))} to"
+        else:
+            appt = self.ghl.create_appointment(self.calendar_id, c.contact_id, start, end,
+                                               f"Strategy call with {c.first_name} (booked by AI setter)")
+            action = "booked"
         n = self.m.cancel_callbacks(c.contact_id, f"booked on {via}")
         c.open_question, c.offered_slots = None, []
         self.m.save(c)
-        self._note(now, f"[{c.first_name}] booked {fmt_slot(start)} via {via}; {n} queued callback(s) cancelled")
-        self._sms(c, f"You're booked with {self.coach_name} for {fmt_slot(start)} (Central). "
-                     f"Reply here if you need to change it.", now)
+        self._note(now, f"[{c.first_name}] {action} {fmt_slot(start)} via {via}; {n} queued callback(s) cancelled")
+        verb = "moved to" if existing else f"booked with {self.coach_name} for"
+        self._sms(c, f"You're {verb} {fmt_slot(start)} (Central). Reply here if you need to change it.", now)
         return appt
+
+    def offer_slots_by_sms(self, c: Contact, now: datetime, lead_in: str) -> str:
+        found = self.slots(c, now)
+        c.offered_slots = [s.isoformat() for s in found]
+        self.m.save(c)
+        if not found:
+            self._sms(c, "I don't see an open time then. Is there another day that works?", now)
+            return "no_slots"
+        lines = " ".join(f"{i + 1}) {fmt_slot(s)}" for i, s in enumerate(found))
+        self._sms(c, f"{lead_in} {lines}. Reply 1, 2 or 3 to book.", now)
+        return "slots_offered_by_sms"
 
     # 1. inbound SMS
     def on_inbound_sms(self, phone: str, text: str, now: datetime) -> str:
@@ -139,10 +156,14 @@ class Engine:
             return "logged"
 
         booked = self.upcoming(c, now)
-        if booked and "reschedule" not in intents:
+        if booked and not (window and "reschedule" in intents):
             self._sms(c, f"You're already booked for {fmt_slot(datetime.fromisoformat(booked[0]['startTime']))}. "
                          "Reply with a new day if you'd like to move it.", now)
             return "already_booked"
+        if booked:  # someone already booked never needs a sales call; move it by text
+            self._note(now, f"[{c.first_name}] wants to reschedule: offering new times by SMS, no call")
+            r = self.offer_slots_by_sms(c, now, "No problem. Here's what's open to move it to:")
+            return "reschedule_offered" if r == "slots_offered_by_sms" else r
 
         if c.consent_voice and not c.opted_out:
             due = now + self.callback_delay
@@ -154,16 +175,8 @@ class Engine:
             self._note(now, f"[{c.first_name}] callback queued for {due.astimezone(self.tz):%H:%M}")
             return "callback_queued"
 
-        found = self.slots(c, now)
-        c.offered_slots = [s.isoformat() for s in found]
-        self.m.save(c)
-        if not found:
-            self._sms(c, "I don't see an open time then. Is there another day that works?", now)
-            return "no_slots"
-        lines = " ".join(f"{i + 1}) {fmt_slot(s)}" for i, s in enumerate(found))
-        self._sms(c, f"Here's what {self.coach_name} has open: {lines}. Reply 1, 2 or 3 to book.", now)
-        self._note(now, f"[{c.first_name}] no voice consent: offered {len(found)} slots by SMS")
-        return "slots_offered_by_sms"
+        self._note(now, f"[{c.first_name}] no voice consent: offering slots by SMS")
+        return self.offer_slots_by_sms(c, now, f"Here's what {self.coach_name} has open:")
 
     # 2. callback queue
     def pre_dial_guard(self, c: Contact, now: datetime) -> str | None:

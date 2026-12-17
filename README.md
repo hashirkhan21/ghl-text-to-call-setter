@@ -6,7 +6,7 @@ into the call, and books into a GoHighLevel calendar. A queued callback stands d
 lead books on their own.
 
 **Status:** the engine, webhooks, voice tools and test scenarios run end to end on test contacts and a
-fake GoHighLevel calendar (25 tests pass, see [samples/sample-run.md](samples/sample-run.md)). The GHL and
+fake GoHighLevel calendar (all tests pass, see [samples/sample-run.md](samples/sample-run.md)). The GHL and
 Vapi clients follow their v2 / REST APIs but have **not been run against live accounts yet**; that's the
 first step of a pilot.
 
@@ -28,6 +28,8 @@ on the call (tools hit /webhooks/vapi)
   -> transfer_to_human / opt_out
 GHL appointment webhook (lead booked via the link)
   -> cancels any queued callback; the pre-dial guard catches it if that webhook is missed
+Booked lead texts "can't make Thursday, can we do Friday morning?"
+  -> new times by text, no call; the pick MOVES the existing GHL appointment (never a second booking)
 ```
 
 ## What the scenarios show ([samples/sample-run.md](samples/sample-run.md))
@@ -49,7 +51,7 @@ number, not in this simulation.
 
 ```bash
 pip install -r requirements.txt
-pytest -q                                  # 25 tests
+pytest -q
 python scripts/simulate.py                 # prints the scenarios above
 ```
 

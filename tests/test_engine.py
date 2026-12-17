@@ -126,3 +126,23 @@ def test_opt_out_on_call(world):
     eng.handle_tool(J, "opt_out", {"channel": "voice"}, NOW)
     c = mem.get("c1")
     assert c.consent_voice is False and c.opted_out is False
+
+
+def test_booked_lead_reschedules_by_text_without_a_call(world):
+    eng, ghl, voice, mem = world
+    eng.on_inbound_sms(J, "Thursday after 3", NOW)
+    eng.handle_tool(J, "book_appointment", {"start_time": "2027-01-07T15:00:00-06:00"}, NOW)
+    t = NOW + timedelta(hours=2)
+    assert eng.on_inbound_sms(J, "can't make it thursday, can we move it to friday morning?", t) == "reschedule_offered"
+    assert mem.queued("c1") == [] and voice.calls == []
+    assert eng.on_inbound_sms(J, "1", t) == "booked"
+    assert len(ghl.appointments) == 1  # moved, not double-booked
+    assert ghl.appointments[0]["startTime"] == "2027-01-08T09:00:00-06:00"
+    assert ghl.sms[-1]["message"].startswith("You're moved to Fri Jan 8 at 9 AM")
+
+
+def test_reschedule_on_the_call_moves_the_booking(world):
+    eng, ghl, *_ = world
+    eng.handle_tool(J, "book_appointment", {"start_time": "2027-01-07T15:00:00-06:00"}, NOW)
+    eng.handle_tool(J, "book_appointment", {"start_time": "2027-01-07T17:00:00-06:00"}, NOW)
+    assert [a["startTime"] for a in ghl.appointments] == ["2027-01-07T17:00:00-06:00"]

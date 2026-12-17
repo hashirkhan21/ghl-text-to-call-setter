@@ -10,6 +10,7 @@ NO_CALLS = [r"\bdon'?t call\b", r"\bdo not call\b", r"\bno calls?\b", r"\btext o
 HUMAN = [r"\b(real |actual )?(person|human)\b", r"\bspeak (to|with) (someone|the coach|a coach)\b",
          r"\btalk (to|with) (someone|the coach|a coach)\b"]
 RESCHEDULE = [r"\breschedul", r"\bchange (my|the) (time|appointment|call)\b", r"\bmove (my|the) (call|appointment)\b",
+              r"\bmove it\b", r"\bpush it\b", r"\bcan'?t make it\b", r"\bcannot make it\b",
               r"\bactually\b", r"\binstead\b", r"\bchanged my mind\b"]
 
 

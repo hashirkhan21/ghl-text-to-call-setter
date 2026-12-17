@@ -26,18 +26,18 @@ def _hour(num: str, ampm: str | None) -> int:
 
 
 def _day(text: str, today: date) -> date | None:
+    """The LAST day named wins: "can't do Thursday, how about Friday" means Friday."""
     t = text.lower()
-    if "today" in t or "tonight" in t:
-        return today
-    if "tomorrow" in t:
-        return today + timedelta(days=1)
-    m = re.search(DAY_RE, t)
-    if not m:
-        return None
-    prefix = m.group(1)[:3]
-    target = [d[:3] for d in DAYS].index(prefix)
-    ahead = (target - today.weekday()) % 7 or 7  # "Thursday" said on a Thursday means next week
-    return today + timedelta(days=ahead)
+    found: list[tuple[int, date]] = []
+    for m in re.finditer(r"\b(today|tonight)\b", t):
+        found.append((m.start(), today))
+    for m in re.finditer(r"\btomorrow\b", t):
+        found.append((m.start(), today + timedelta(days=1)))
+    for m in re.finditer(DAY_RE, t):
+        target = [d[:3] for d in DAYS].index(m.group(1)[:3])
+        ahead = (target - today.weekday()) % 7 or 7  # "Thursday" said on a Thursday means next week
+        found.append((m.start(), today + timedelta(days=ahead)))
+    return max(found)[1] if found else None
 
 
 def parse_window(text: str, now: datetime) -> tuple[datetime, datetime] | None:
