@@ -20,3 +20,8 @@ def test_person_no_calls_reschedule():
     assert "human" in classify("can I talk to a real person", NOW)
     assert "no_calls" in classify("please don't call me, text only", NOW)
     assert "reschedule" in classify("actually friday works better", NOW)
+
+
+def test_a_time_asked_as_a_question_is_not_an_open_question():
+    assert "question" not in classify("can we do wednesday at 11?", NOW)
+    assert "question" in classify("wednesday at 11, how much does it cost?", NOW)

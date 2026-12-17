@@ -27,7 +27,9 @@ def classify(text: str, now) -> set[str]:
         found.add("reschedule")
     if parse_window(text, now):
         found.add("time_preference")
-    if "?" in t or re.search(r"\b(how|what|why|is it|does it|do you)\b", t):
+    # "can we do wednesday at 11?" is a time request, not a question for the call to answer
+    asks = re.search(r"\b(how|what|why|who|is it|does it|do you|cost|price|much)\b", t)
+    if asks or ("?" in t and "time_preference" not in found):
         found.add("question")
     if re.fullmatch(r"[1-3]", t):
         found.add("slot_pick")
