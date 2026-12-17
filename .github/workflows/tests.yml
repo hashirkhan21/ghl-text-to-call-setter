@@ -1,0 +1,26 @@
+name: tests
+on:
+  push:
+  pull_request:
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -r requirements.txt
+      - run: pytest -q
+      - name: Scenarios still match samples/sample-run.md
+        run: python scripts/simulate.py | diff - samples/sample-run.md
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t setter .
+      - name: Image starts and imports the app
+        run: docker run --rm setter python -c "from setter.app import create_app; create_app(secret='x')"

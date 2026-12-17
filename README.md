@@ -1,5 +1,7 @@
 # GHL text-to-call appointment setter
 
+[![tests](https://github.com/hashirkhan21/ghl-text-to-call-setter/actions/workflows/tests.yml/badge.svg)](https://github.com/hashirkhan21/ghl-text-to-call-setter/actions/workflows/tests.yml)
+
 An AI appointment setter for people who apply after a video sales letter but leave without booking.
 It texts them, hands off to a voice call when they've agreed to calls, carries what they said by text
 into the call, and books into a GoHighLevel calendar. A queued callback stands down the moment the
@@ -11,6 +13,21 @@ Vapi/Retell clients follow their APIs but have **not been run against live accou
 first step of a pilot.
 
 ## The handoff
+
+```mermaid
+flowchart TD
+    A[Lead applies, leaves without booking] --> B[SMS conversation]
+    B -->|STOP| X[Opted out: callbacks cancelled, tagged, silent]
+    B -->|text only / SMS consent only| S[Three open times by text, reply 1-3 books]
+    B -->|talk to a person| H[Tagged for the team, no call]
+    B -->|time or question, voice consent| Q[Callback queued, one per lead]
+    Q --> G{Pre-dial guard: opted out? booked in GHL? asked for a person? calling hours?}
+    G -->|stop| C[Callback cancelled or moved to 9am]
+    G -->|ok| V[Voice call with SMS memory as variables]
+    V -->|get slots / change of mind / book| K[GHL appointment created or moved + confirmation text]
+    V -->|no answer, busy, voicemail| M[Times by text, one retry 3h later, max 2 calls]
+    L[Lead books via link: GHL webhook] -->|cancels| Q
+```
 
 ```
 Lead texts "Thursday after 3, but how does the coaching work?"
@@ -59,8 +76,9 @@ pytest -q
 python scripts/simulate.py                 # prints the scenarios above
 ```
 
-Live setup (pilot): set `GHL_TOKEN`, `GHL_LOCATION_ID`, `GHL_CALENDAR_ID`, `VAPI_API_KEY`,
-`VAPI_ASSISTANT_ID`, `VAPI_PHONE_NUMBER_ID`, `WEBHOOK_SECRET`, then `uvicorn setter.app:app`.
+Live setup (pilot): copy `.env.example` to `.env`, fill in the GHL, voice and `WEBHOOK_SECRET` values,
+then `uvicorn setter.app:app`, or `docker build -t setter . && docker run --env-file .env -p 8000:8000 -v setter-data:/data setter`.
+Point a cron at `POST /tasks/run-callbacks` every minute.
 See [docs/ghl-setup.md](docs/ghl-setup.md) for the GHL workflows and [vapi/assistant.json](vapi/assistant.json)
 for the agent prompt and tools.
 
