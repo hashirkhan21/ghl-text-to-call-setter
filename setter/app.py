@@ -6,6 +6,7 @@
   POST /webhooks/retell/function   Retell custom functions (same five tools)
   POST /webhooks/retell/events     Retell agent webhook: call_ended
   POST /tasks/run-callbacks        call every minute from a cron
+  GET  /health                     no secret needed; checks the database answers
 Requests must carry the shared secret in X-Webhook-Secret, or as ?secret= on the URL where a
 platform can't add headers. VOICE_PROVIDER=vapi (default) or retell picks who places the calls.
 """
@@ -15,12 +16,21 @@ import hmac
 import os
 from datetime import datetime, timezone
 
+import logging
+
 from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
+
+from . import config
+from .http import APIError
 
 from .engine import Engine
 from .ghl import GHLClient
 from .memory import Memory
 from .voice import RetellClient, VapiClient, parse_retell_call_ended, parse_retell_function, parse_tool_calls
+
+
+log = logging.getLogger("setter")
 
 
 def build_voice():
@@ -31,6 +41,9 @@ def build_voice():
 
 
 def build_engine() -> Engine:
+    found = config.problems()
+    if found:
+        raise RuntimeError("Setter config is incomplete:\n" + "\n".join(f"- {p}" for p in found))
     return Engine(Memory(os.environ.get("SETTER_DB", "setter.db")),
                   GHLClient(os.environ["GHL_TOKEN"], os.environ["GHL_LOCATION_ID"]),
                   build_voice(),
@@ -47,6 +60,18 @@ def create_app(engine: Engine | None = None, secret: str | None = None, clock=No
         if state["engine"] is None:
             state["engine"] = build_engine()
         return state["engine"]
+
+    @app.exception_handler(APIError)
+    async def upstream_failed(req: Request, e: APIError):
+        # GHL / Vapi / Retell said no or timed out. 502 tells the caller to retry later; GHL and
+        # the voice platforms retry webhooks, and the inbound-SMS dedupe keeps a retry from doubling up.
+        log.error("upstream API failed on %s: %s", req.url.path, e)
+        return JSONResponse({"error": "upstream API failed", "status": e.status}, status_code=502)
+
+    @app.get("/health")
+    async def health():
+        eng().m.db.execute("select 1")
+        return {"ok": True}
 
     def check(token: str | None, req: Request | None = None):
         token = token or (req.query_params.get("secret") if req else None)
@@ -65,7 +90,12 @@ def create_app(engine: Engine | None = None, secret: str | None = None, clock=No
             text = text.get("body", "")
         if message_id and not eng().m.first_time(str(message_id)):
             return {"result": "duplicate_ignored"}  # a retried webhook must not queue or text twice
-        return {"result": eng().on_inbound_sms(phone, text, clock())}
+        try:
+            return {"result": eng().on_inbound_sms(phone, text, clock())}
+        except Exception:
+            if message_id:
+                eng().m.forget_message(str(message_id))  # failed, so the retry must be processed
+            raise
 
     @app.post("/webhooks/ghl/appointment")
     async def appointment(req: Request, x_webhook_secret: str | None = Header(None)):
@@ -112,4 +142,13 @@ def create_app(engine: Engine | None = None, secret: str | None = None, clock=No
     return app
 
 
-app = create_app() if os.environ.get("GHL_TOKEN") else None
+def __getattr__(name: str):
+    # `uvicorn setter.app:app` builds the live app on first access, so importing this module in
+    # tests needs no environment, and a live start with missing settings fails with the full list.
+    if name == "app":
+        found = config.problems()
+        if found:
+            raise RuntimeError("Setter config is incomplete:\n" + "\n".join(f"- {p}" for p in found))
+        globals()["app"] = application = create_app()
+        return application
+    raise AttributeError(name)

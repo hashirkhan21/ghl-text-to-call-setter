@@ -54,6 +54,10 @@ class Memory:
         """True the first time a webhook's message id is seen; GHL may deliver the same reply twice."""
         return self.db.execute("insert or ignore into seen_messages values (?)", (message_id,)).rowcount == 1
 
+    def forget_message(self, message_id: str) -> None:
+        """Handling failed (e.g. GHL was down): let the platform's retry through."""
+        self.db.execute("delete from seen_messages where message_id=?", (message_id,))
+
     # contacts
     def save(self, c: Contact) -> None:
         data = dict(c.__dict__)

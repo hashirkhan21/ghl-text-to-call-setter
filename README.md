@@ -77,8 +77,11 @@ python scripts/simulate.py                 # prints the scenarios above
 ```
 
 Live setup (pilot): copy `.env.example` to `.env`, fill in the GHL, voice and `WEBHOOK_SECRET` values,
-then `uvicorn setter.app:app`, or `docker build -t setter . && docker run --env-file .env -p 8000:8000 -v setter-data:/data setter`.
-Point a cron at `POST /tasks/run-callbacks` every minute.
+run `python -m setter.config` (lists every missing or malformed setting at once; the server refuses to
+start until it passes), then `uvicorn setter.app:app`, or `docker build -t setter . && docker run --env-file .env -p 8000:8000 -v setter-data:/data setter`.
+Point a cron at `POST /tasks/run-callbacks` every minute and an uptime check at `GET /health`.
+If GHL or the voice platform is down, webhooks answer 502 so the platform retries, and a text that
+failed is processed again on that retry.
 See [docs/ghl-setup.md](docs/ghl-setup.md) for the GHL workflows and [vapi/assistant.json](vapi/assistant.json)
 for the agent prompt and tools.
 
@@ -97,7 +100,8 @@ setter/http.py       retries: 429 on any call (honours Retry-After), 5xx/network
                      never on a booking, SMS or dial, so a flaky API can't double-book or double-text
 setter/engine.py     the orchestrator and the pre-dial guard
 setter/cost.py       cost per conversation from SMS segments, call minutes and LLM tokens
-setter/app.py        webhook endpoints (FastAPI)
+setter/app.py        webhook endpoints (FastAPI), /health, 502 on upstream API failures
+setter/config.py     `python -m setter.config`: checks the environment before going live
 tests/               engine scenarios, webhook payloads, and request-level tests of the GHL and Vapi clients
                      (URLs, headers, bodies, retry rules) with the network stubbed out
 ```
