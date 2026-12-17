@@ -76,11 +76,11 @@ class World:
         self.p(f"  - *tool* `{name}({args})` → {result}")
         return result
 
-    def end_call(self, phone, seconds):
+    def end_call(self, phone, seconds, ended_reason="customer-ended-call"):
         self.http.post("/webhooks/vapi", headers=self.h, json={"message": {
             "type": "end-of-call-report", "call": {"customer": {"number": phone}}, "durationSeconds": seconds,
-            "transcript": "(see above)"}})
-        self.p(f"  - call ends after {seconds}s")
+            "endedReason": ended_reason, "transcript": "(see above)"}})
+        self.p(f"  - call ends after {seconds}s (`{ended_reason}`)")
 
     def booked_externally(self, cid, start, send_webhook=True):
         self.ghl.create_appointment("test-calendar", cid, start, start + timedelta(minutes=30), "Booked via link")
@@ -108,6 +108,7 @@ def main():
     w.add("c-chris", "Chris", "+15550100004")
     w.add("c-dana", "Dana", "+15550100005")
     w.add("c-alex", "Alex", "+15550100006", voice=False)
+    w.add("c-morgan", "Morgan", "+15550100007")
 
     p("\n## 1. Text-to-call handoff, with a change of mind on the call\n")
     w.text("+15550100001", "I can do Thursday after 3, but I need to know how the coaching works first.")
@@ -174,6 +175,28 @@ def main():
     w.tick()
     p(f"- Calls placed to Alex: {sum(c['phone'] == '+15550100006' for c in w.voice.calls)}")
 
+    p("\n## 7. Nobody picks up: times by text, one more try, then text only\n")
+    w.text("+15550100007", "wednesday afternoon is good")
+    w.wait(5)
+    w.tick()
+    w.end_call("+15550100007", 0, "customer-did-not-answer")
+    w.sms_replies()
+    w.wait(180)
+    w.tick()
+    w.end_call("+15550100007", 0, "voicemail")
+    w.sms_replies()
+    w.wait(20)
+    w.text("+15550100007", "3")
+    p(f"- Calls placed to Morgan: {sum(c['phone'] == '+15550100007' for c in w.voice.calls)} "
+      "(the limit is 2; after that the lead only gets texts)")
+
+    p("\n## 8. A booked lead reschedules by text\n")
+    w.text("+15550100001", "Something came up, can't make it friday. Can we move it to monday afternoon?")
+    w.text("+15550100001", "1")
+    a = w.ghl.contact_appointments("c-jordan")
+    p(f"- Jordan's appointments in GHL: {len(a)}, now {fmt_slot(datetime.fromisoformat(a[0]['startTime']))} "
+      "(the existing appointment is moved, not duplicated, and no call is placed)")
+
     p("\n## Cost per conversation\n")
     p("Example rates only (SMS $0.01/segment, voice $0.10/min all-in, LLM $0.0005 / $0.0015 per 1K tokens). "
       "In the pilot these come from your Twilio, Vapi/Retell and LLM accounts, and Vapi's own per-call "
@@ -191,7 +214,8 @@ def main():
     p("```")
     p("\n".join(w.engine.audit))
     p("```")
-    p(f"\nCalls placed in total: {len(w.voice.calls)} (only Jordan).")
+    names = {w.memory.get_by_phone(c["phone"]).first_name for c in w.voice.calls}
+    p(f"\nCalls placed in total: {len(w.voice.calls)} ({', '.join(sorted(names))}).")
     print("\n".join(w.out))
 
 

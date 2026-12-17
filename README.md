@@ -26,6 +26,8 @@ on the call (tools hit /webhooks/vapi)
   -> update_preference     "actually Friday morning" -> new window, new slots
   -> book_appointment      re-checks the slot is still free, books, cancels callbacks, texts a confirmation
   -> transfer_to_human / opt_out
+end-of-call report says no answer / busy / voicemail
+  -> "Sorry I missed you" + three open times by text, one retry 3h later, never more than 2 calls
 GHL appointment webhook (lead booked via the link)
   -> cancels any queued callback; the pre-dial guard catches it if that webhook is missed
 Booked lead texts "can't make Thursday, can we do Friday morning?"
@@ -40,6 +42,8 @@ Booked lead texts "can't make Thursday, can we do Friday morning?"
 4. STOP after a callback was queued: cancelled, tagged, and later texts get no reply
 5. "Can I talk to a real person?": tagged for the team, no call
 6. SMS-only consent: times offered by text, booked by replying "2", never called
+7. Nobody picks up: open times by text right away, one more call three hours later, then text only (2 calls max)
+8. A booked lead texts that they can't make it: new times by text, the existing appointment is moved, no call
 
 Each run prints the conversation, the calendar entry, what stopped each call, a decision log and the
 cost per conversation (with example rates you replace with your own).

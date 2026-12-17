@@ -22,14 +22,26 @@ def fmt_slot(s: datetime) -> str:
     return s.strftime("%a %b %-d at %-I:%M %p").replace(":00 ", " ")
 
 
+# Call outcomes that mean nobody talked to the lead (Vapi endedReason / Retell disconnection_reason).
+NO_ANSWER = {"customer-did-not-answer", "customer-busy", "voicemail", "did-not-answer", "no-answer",
+             "busy", "failed-to-connect", "dial_no_answer", "dial_busy", "dial_failed", "voicemail_reached"}
+
+
+def missed(ended_reason: str | None, seconds: float) -> bool:
+    r = (ended_reason or "").lower()
+    return r in NO_ANSWER or any(k in r for k in ("did-not-answer", "voicemail", "busy", "no-answer"))
+
+
 class Engine:
     def __init__(self, memory: Memory, ghl, voice, calendar_id: str, tz: str = "America/Chicago",
                  callback_delay=timedelta(minutes=5), slot_minutes: int = 30,
-                 call_hours: tuple[int, int] = (9, 20), coach_name: str = "the coach"):
+                 call_hours: tuple[int, int] = (9, 20), coach_name: str = "the coach",
+                 max_attempts: int = 2, retry_delay=timedelta(hours=3)):
         self.m, self.ghl, self.voice = memory, ghl, voice
         self.calendar_id, self.tz = calendar_id, ZoneInfo(tz)
         self.callback_delay, self.slot_minutes, self.call_hours = callback_delay, slot_minutes, call_hours
         self.coach_name = coach_name
+        self.max_attempts, self.retry_delay = max_attempts, retry_delay
         self.usage: dict[str, Usage] = {}
         self.audit: list[str] = []  # human-readable log of every decision
 
@@ -68,8 +80,8 @@ class Engine:
         end = start + timedelta(minutes=self.slot_minutes)
         existing = self.upcoming(c, now)
         if existing:  # a lead who's already booked gets their booking moved, never a second one
-            appt = self.ghl.update_appointment(existing[0]["id"], start, end)
             action = f"moved from {fmt_slot(datetime.fromisoformat(existing[0]['startTime']))} to"
+            appt = self.ghl.update_appointment(existing[0]["id"], start, end)
         else:
             appt = self.ghl.create_appointment(self.calendar_id, c.contact_id, start, end,
                                                f"Strategy call with {c.first_name} (booked by AI setter)")
@@ -168,9 +180,10 @@ class Engine:
         if c.consent_voice and not c.opted_out:
             due = now + self.callback_delay
             self.m.queue_callback(c.contact_id, due)
-            pref = f" and lock in {describe(window)}" if window else ""
+            goals = (["answer that"] if c.open_question else []) + ([f"lock in {describe(window)}"] if window else [])
+            why = " and ".join(goals) or "find a time that works"
             self._sms(c, f"Thanks {c.first_name}! I'll give you a quick call in about "
-                         f"{int(self.callback_delay.total_seconds() // 60)} minutes to answer that{pref}. "
+                         f"{int(self.callback_delay.total_seconds() // 60)} minutes to {why}. "
                          "Reply 'text only' if you'd rather not get a call.", now)
             self._note(now, f"[{c.first_name}] callback queued for {due.astimezone(self.tz):%H:%M}")
             return "callback_queued"
@@ -292,7 +305,8 @@ class Engine:
         return f"Unknown tool {name}"
 
     def on_call_ended(self, phone: str, now: datetime, seconds: float, transcript: str = "",
-                      platform_cost: float | None = None, tokens: tuple[int, int] = (0, 0)) -> None:
+                      platform_cost: float | None = None, tokens: tuple[int, int] = (0, 0),
+                      ended_reason: str | None = None) -> None:
         c = self.m.get_by_phone(phone)
         if not c:
             return
@@ -303,5 +317,30 @@ class Engine:
         if platform_cost is not None:
             u.platform_reported_cost = (u.platform_reported_cost or 0) + platform_cost
         self.m.log(c.contact_id, now, "voice", "summary", transcript[:2000])
-        self.m.finish_dialing(c.contact_id)
-        self._note(now, f"[{c.first_name}] call ended after {int(seconds)}s")
+        if not missed(ended_reason, seconds):
+            self.m.finish_dialing(c.contact_id)
+            self._note(now, f"[{c.first_name}] call ended after {int(seconds)}s")
+            return
+        self.m.finish_dialing(c.contact_id, "no_answer", ended_reason)
+        self.on_missed_call(c, now, ended_reason)
+
+    def on_missed_call(self, c: Contact, now: datetime, ended_reason: str | None) -> str:
+        """Nobody picked up: text the times instead, and try one more call later (up to max_attempts)."""
+        c = self.m.get(c.contact_id)
+        if c.opted_out or c.needs_human or self.upcoming(c, now):
+            self._note(now, f"[{c.first_name}] missed call ({ended_reason}); no follow-up needed")
+            return "no_follow_up"
+        attempts = sum(cb.status == "no_answer" for cb in self.m.all_callbacks(c.contact_id))
+        last = attempts >= self.max_attempts
+        if c.consent_sms:
+            lead_in = (f"Sorry I missed you again, {c.first_name}. I won't keep calling, so here's what's open:"
+                       if last else f"Sorry I missed you, {c.first_name}! Here's what's open:")
+            self.offer_slots_by_sms(c, now, lead_in)
+        if not last:
+            due = now + self.retry_delay
+            self.m.queue_callback(c.contact_id, due)
+            self._note(now, f"[{c.first_name}] missed call {attempts}/{self.max_attempts} ({ended_reason}); "
+                            f"times sent by text, one more try {due.astimezone(self.tz):%a %H:%M}")
+            return "retry_queued"
+        self._note(now, f"[{c.first_name}] missed call {attempts}/{self.max_attempts}; no more calls, text only")
+        return "text_only"

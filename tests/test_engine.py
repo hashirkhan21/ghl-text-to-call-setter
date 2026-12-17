@@ -146,3 +146,42 @@ def test_reschedule_on_the_call_moves_the_booking(world):
     eng.handle_tool(J, "book_appointment", {"start_time": "2027-01-07T15:00:00-06:00"}, NOW)
     eng.handle_tool(J, "book_appointment", {"start_time": "2027-01-07T17:00:00-06:00"}, NOW)
     assert [a["startTime"] for a in ghl.appointments] == ["2027-01-07T17:00:00-06:00"]
+
+
+def test_missed_call_texts_times_and_retries_once_then_stops(world):
+    eng, ghl, voice, mem = world
+    eng.on_inbound_sms(J, "Thursday after 3", NOW)
+    t = NOW + timedelta(minutes=5)
+    eng.run_due_callbacks(t)
+    eng.on_call_ended(J, t, 0, ended_reason="customer-did-not-answer")
+    assert ghl.sms[-1]["message"].startswith("Sorry I missed you, Jordan! Here's what's open: 1) Thu Jan 7 at 3 PM")
+    [cb] = mem.queued("c1")
+    assert cb.due_at == t + timedelta(hours=3)
+    t2 = t + timedelta(hours=3)
+    eng.run_due_callbacks(t2)
+    assert len(voice.calls) == 2
+    eng.on_call_ended(J, t2, 0, ended_reason="voicemail")
+    assert mem.queued("c1") == []  # two attempts is the limit
+    assert len(voice.calls) == 2
+    assert eng.on_inbound_sms(J, "2", t2) == "booked"  # they can still book from the text
+
+
+def test_missed_call_after_lead_booked_sends_nothing(world):
+    eng, ghl, voice, mem = world
+    eng.on_inbound_sms(J, "Thursday after 3", NOW)
+    t = NOW + timedelta(minutes=5)
+    eng.run_due_callbacks(t)
+    ghl.create_appointment("cal", "c1", datetime(2027, 1, 7, 16, tzinfo=TZ), datetime(2027, 1, 7, 16, 30, tzinfo=TZ), "x")
+    sent = len(ghl.sms)
+    eng.on_call_ended(J, t, 0, ended_reason="customer-busy")
+    assert len(ghl.sms) == sent and mem.queued("c1") == []
+
+
+def test_answered_call_is_not_treated_as_missed(world):
+    eng, ghl, voice, mem = world
+    eng.on_inbound_sms(J, "Thursday after 3", NOW)
+    t = NOW + timedelta(minutes=5)
+    eng.run_due_callbacks(t)
+    eng.on_call_ended(J, t, 140, ended_reason="customer-ended-call")
+    assert mem.queued("c1") == []
+    assert [cb.status for cb in mem.all_callbacks("c1")] == ["done"]

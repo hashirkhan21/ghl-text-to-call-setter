@@ -38,6 +38,17 @@ def test_end_of_call_report_records_usage(world):
     assert u.call_seconds == 95 and u.platform_reported_cost == 0.21
 
 
+def test_end_of_call_report_with_no_answer_texts_and_retries(world):
+    c, h = client(world)
+    c.post("/webhooks/ghl/inbound-sms", headers=h, json={"phone": "+15550000001", "message": "Thursday after 3"})
+    client(world, NOW + timedelta(minutes=5))[0].post("/tasks/run-callbacks", headers=h)
+    c.post("/webhooks/vapi", headers=h, json={"message": {
+        "type": "end-of-call-report", "call": {"customer": {"number": "+15550000001"}},
+        "endedReason": "customer-did-not-answer", "durationSeconds": 0}})
+    assert len(world[3].queued("c1")) == 1
+    assert world[1].sms[-1]["message"].startswith("Sorry I missed you")
+
+
 def test_cost_math():
     r = Rates(0.01, 0.10, 0.5, 1.5)
     u = Usage(sms_segments=3, call_seconds=61, llm_input_tokens=2000, llm_output_tokens=1000)

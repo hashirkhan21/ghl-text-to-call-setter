@@ -71,7 +71,7 @@ def create_app(engine: Engine | None = None, secret: str | None = None, clock=No
             phone = (call.get("customer") or {}).get("number")
             eng().on_call_ended(phone, clock(), float(msg.get("durationSeconds") or 0),
                                 (msg.get("artifact") or {}).get("transcript") or msg.get("transcript") or "",
-                                msg.get("cost"))
+                                msg.get("cost"), ended_reason=msg.get("endedReason"))
         return {"ok": True}
 
     @app.post("/tasks/run-callbacks")
