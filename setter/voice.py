@@ -4,22 +4,21 @@ its own payload shape. Not run against a live Vapi account yet."""
 from __future__ import annotations
 
 import json
-import urllib.request
+
+from .http import request_json
 
 
 class VapiClient:
-    def __init__(self, api_key: str, assistant_id: str, phone_number_id: str):
+    def __init__(self, api_key: str, assistant_id: str, phone_number_id: str, **retry):
         self.api_key, self.assistant_id, self.phone_number_id = api_key, assistant_id, phone_number_id
+        self.retry = retry
 
     def start_call(self, phone: str, variables: dict) -> str:
         body = {"assistantId": self.assistant_id, "phoneNumberId": self.phone_number_id,
                 "customer": {"number": phone},
                 "assistantOverrides": {"variableValues": variables}}
-        req = urllib.request.Request("https://api.vapi.ai/call", method="POST", data=json.dumps(body).encode(),
-                                     headers={"Authorization": f"Bearer {self.api_key}",
-                                              "Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=15) as r:
-            return json.loads(r.read())["id"]
+        return request_json("POST", "https://api.vapi.ai/call", {
+            "Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}, body, **self.retry)["id"]
 
 
 class FakeVoice:

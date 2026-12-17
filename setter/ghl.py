@@ -11,26 +11,24 @@ The real client has not been run against a live sub-account yet.
 """
 from __future__ import annotations
 
-import json
 import urllib.parse
-import urllib.request
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
+
+from .http import request_json
 
 BASE = "https://services.leadconnectorhq.com"
 
 
 class GHLClient:
-    def __init__(self, token: str, location_id: str, timeout: float = 15):
-        self.token, self.location_id, self.timeout = token, location_id, timeout
+    def __init__(self, token: str, location_id: str, timeout: float = 15, **retry):
+        self.token, self.location_id, self.timeout, self.retry = token, location_id, timeout, retry
 
     def _req(self, method: str, path: str, body: dict | None = None, query: dict | None = None) -> dict:
         url = BASE + path + ("?" + urllib.parse.urlencode(query) if query else "")
-        req = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body else None, headers={
+        return request_json(method, url, {
             "Authorization": f"Bearer {self.token}", "Version": "2021-04-15",
-            "Content-Type": "application/json", "Accept": "application/json"})
-        with urllib.request.urlopen(req, timeout=self.timeout) as r:
-            return json.loads(r.read() or b"{}")
+            "Content-Type": "application/json", "Accept": "application/json"}, body, self.timeout, **self.retry)
 
     def free_slots(self, calendar_id: str, start: datetime, end: datetime, tz: str) -> list[datetime]:
         data = self._req("GET", f"/calendars/{calendar_id}/free-slots", query={

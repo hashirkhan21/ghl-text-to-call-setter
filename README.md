@@ -72,7 +72,11 @@ setter/timeparse.py  "Thursday after 3", "Friday morning", "tomorrow at 10" -> a
 setter/intents.py    STOP, text only, talk to a person, reschedule, time, question, slot pick
 setter/ghl.py        GoHighLevel API v2 client + FakeGHL test calendar
 setter/voice.py      Vapi outbound call + tool-call payload parsing
+setter/http.py       retries: 429 on any call (honours Retry-After), 5xx/network only on reads and updates,
+                     never on a booking, SMS or dial, so a flaky API can't double-book or double-text
 setter/engine.py     the orchestrator and the pre-dial guard
 setter/cost.py       cost per conversation from SMS segments, call minutes and LLM tokens
 setter/app.py        webhook endpoints (FastAPI)
+tests/               engine scenarios, webhook payloads, and request-level tests of the GHL and Vapi clients
+                     (URLs, headers, bodies, retry rules) with the network stubbed out
 ```
