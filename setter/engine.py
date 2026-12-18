@@ -68,6 +68,15 @@ class Engine:
         """Times the lead reads or says, and calling hours, are in the lead's zone; the calendar stays the coach's."""
         return ZoneInfo(c.timezone) if valid_zone(c.timezone) else self.tz
 
+    def callable_at(self, c: Contact, when: datetime) -> datetime:
+        """`when`, or the next start of calling hours on the lead's clock if `when` falls outside them."""
+        tz = self.lead_tz(c)
+        local = when.astimezone(tz)
+        start_h, end_h = self.call_hours
+        if start_h <= local.hour < end_h:
+            return when
+        return datetime.combine(local.date() + timedelta(days=local.hour >= end_h), time(start_h), tz)
+
     def _note(self, now: datetime, text: str) -> None:
         self.audit.append(f"{now.astimezone(self.tz):%a %H:%M} {text}")
 
@@ -213,12 +222,17 @@ class Engine:
             return "reschedule_offered" if r == "slots_offered_by_sms" else r
 
         if c.consent_voice and not c.opted_out:
-            due = now + self.callback_delay
+            due = self.callable_at(c, now + self.callback_delay)
             self.m.queue_callback(c.contact_id, due)
             goals = (["answer that"] if c.open_question else []) + ([f"lock in {describe(window)}"] if window else [])
             why = " and ".join(goals) or "find a time that works"
-            self._sms(c, f"Thanks {c.first_name}! I'll give you a quick call in about "
-                         f"{int(self.callback_delay.total_seconds() // 60)} minutes to {why}. "
+            if due == now + self.callback_delay:
+                when = f"in about {int(self.callback_delay.total_seconds() // 60)} minutes"
+            else:  # don't promise a call in 5 minutes at 6:30 AM their time
+                local = due.astimezone(self.lead_tz(c))
+                day = "today" if local.date() == now.astimezone(self.lead_tz(c)).date() else local.strftime("%A")
+                when = f"at {local:%-I %p} your time {day}".replace("AM", "am").replace("PM", "pm")
+            self._sms(c, f"Thanks {c.first_name}! I'll give you a quick call {when} to {why}. "
                          "Reply 'text only' if you'd rather not get a call.", now)
             self._note(now, f"[{c.first_name}] callback queued for {due.astimezone(self.tz):%H:%M}")
             return "callback_queued"
@@ -376,7 +390,7 @@ class Engine:
                        if last else f"Sorry I missed you, {c.first_name}! Here's what's open:")
             self.offer_slots_by_sms(c, now, lead_in)
         if not last:
-            due = now + self.retry_delay
+            due = self.callable_at(c, now + self.retry_delay)
             self.m.queue_callback(c.contact_id, due)
             self._note(now, f"[{c.first_name}] missed call {attempts}/{self.max_attempts} ({ended_reason}); "
                             f"times sent by text, one more try {due.astimezone(self.tz):%a %H:%M}")

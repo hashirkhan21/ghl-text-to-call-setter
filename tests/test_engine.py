@@ -114,10 +114,19 @@ def test_already_booked_lead_is_not_called_again(world):
 
 
 def test_callback_outside_calling_hours_is_deferred(world):
-    eng, *_ , mem = world
+    eng, ghl, voice, mem = world
     late = datetime(2027, 1, 5, 21, 0, tzinfo=TZ)
     eng.on_inbound_sms(J, "Thursday after 3", late)
-    assert eng.run_due_callbacks(late + timedelta(minutes=5)) == [("Jordan", "deferred")]
+    assert "call at 9 am your time Wednesday" in ghl.sms[-1]["message"]  # no "in 5 minutes" at 9 PM
+    assert mem.queued("c1")[0].due_at == datetime(2027, 1, 6, 9, 0, tzinfo=TZ)
+    assert eng.run_due_callbacks(late + timedelta(minutes=5)) == [] and voice.calls == []
+
+
+def test_a_due_callback_outside_calling_hours_is_still_deferred(world):
+    eng, *_, mem = world
+    eng.on_inbound_sms(J, "Thursday after 3", NOW)
+    late = datetime(2027, 1, 5, 20, 30, tzinfo=TZ)  # e.g. a missed-call retry that came due late
+    assert eng.run_due_callbacks(late) == [("Jordan", "deferred")]
     assert mem.queued("c1")[0].due_at == datetime(2027, 1, 6, 9, 0, tzinfo=TZ)
 
 

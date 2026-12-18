@@ -52,8 +52,9 @@ class World:
     def wait(self, minutes):
         self.now += timedelta(minutes=minutes)
 
-    def text(self, phone, body):
-        r = self.http.post("/webhooks/ghl/inbound-sms", headers=self.h, json={"phone": phone, "message": body})
+    def text(self, phone, body, timezone=None):
+        payload = {"phone": phone, "message": body, **({"timezone": timezone} if timezone else {})}
+        r = self.http.post("/webhooks/ghl/inbound-sms", headers=self.h, json=payload)
         self.p(f"- **{self.now:%H:%M} Lead texts:** \"{body}\" → `{r.json()['result']}`")
         self.sms_replies()
 
@@ -109,6 +110,7 @@ def main():
     w.add("c-dana", "Dana", "+15550100005")
     w.add("c-alex", "Alex", "+15550100006", voice=False)
     w.add("c-morgan", "Morgan", "+15550100007")
+    w.add("c-riley", "Riley", "+15550100008")
 
     p("\n## 1. Text-to-call handoff, with a change of mind on the call\n")
     w.text("+15550100001", "I can do Thursday after 3, but I need to know how the coaching works first.")
@@ -196,6 +198,18 @@ def main():
     a = w.ghl.contact_appointments("c-jordan")
     p(f"- Jordan's appointments in GHL: {len(a)}, now {fmt_slot(datetime.fromisoformat(a[0]['startTime']))} "
       "(the existing appointment is moved, not duplicated, and no call is placed)")
+
+    p("\n## 9. A lead on Pacific time, texting before 9 AM their time\n")
+    w.now = datetime(2027, 1, 6, 8, 30, tzinfo=TZ)  # Wednesday 8:30 Central = 6:30 Pacific
+    p(f"*Clock moves to {w.now:%A %H:%M} Central ({w.now.astimezone(ZoneInfo('America/Los_Angeles')):%H:%M} Pacific).*\n")
+    w.text("+15550100008", "Thursday after 3 works", timezone="America/Los_Angeles")
+    w.wait(5)
+    w.tick()
+    w.wait(150)  # 11:05 Central = 9:05 Pacific
+    w.tick()
+    w.tool("+15550100008", "get_available_slots", {})
+    p("- \"After 3\" is read on Riley's clock (3 PM Pacific = 5 PM Central on the coach's calendar), and "
+      "the call waits for 9 AM Pacific, not 9 AM Central.")
 
     p("\n## Cost per conversation\n")
     p("Example rates only (SMS $0.01/segment, voice $0.10/min all-in, LLM $0.0005 / $0.0015 per 1K tokens). "

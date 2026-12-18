@@ -62,6 +62,7 @@ Booked lead texts "can't make Thursday, can we do Friday morning?"
 6. SMS-only consent: times offered by text, booked by replying "2", never called
 7. Nobody picks up: open times by text right away, one more call three hours later, then text only (2 calls max)
 8. A booked lead texts that they can't make it: new times by text, the existing appointment is moved, no call
+9. A lead on Pacific time texts at 6:30 AM their time: "after 3" means 3 PM Pacific, and the text promises a call at 9 AM their time, not in 5 minutes
 
 Each run prints the conversation, the calendar entry, what stopped each call, a decision log and the
 cost per conversation (with example rates you replace with your own).
