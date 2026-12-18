@@ -94,7 +94,7 @@ five tools and memory are used. Setup in [retell/README.md](retell/README.md). A
 ```
 setter/memory.py     one record per contact: consent per channel, application answers, SMS + call timeline, callback queue (SQLite)
 setter/timeparse.py  "Thursday after 3", "Friday morning", "tomorrow at 10" -> a time window, no LLM needed
-setter/intents.py    STOP, text only, talk to a person, reschedule, time, question, slot pick
+setter/intents.py    STOP, HELP, text only, talk to a person, reschedule, time, question, slot pick
 setter/ghl.py        GoHighLevel API v2 client + FakeGHL test calendar
 setter/voice.py      Vapi and Retell outbound calls + their tool-call / call-ended payloads
 setter/http.py       retries: 429 on any call (honours Retry-After), 5xx/network only on reads and updates,

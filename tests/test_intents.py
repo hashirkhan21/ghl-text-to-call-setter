@@ -25,3 +25,9 @@ def test_person_no_calls_reschedule():
 def test_a_time_asked_as_a_question_is_not_an_open_question():
     assert "question" not in classify("can we do wednesday at 11?", NOW)
     assert "question" in classify("wednesday at 11, how much does it cost?", NOW)
+
+
+def test_help_keyword_only_when_bare():
+    assert classify("HELP", NOW) == {"help"}
+    assert classify("info?", NOW) == {"help"}
+    assert "help" not in classify("can you help me pick a time?", NOW)

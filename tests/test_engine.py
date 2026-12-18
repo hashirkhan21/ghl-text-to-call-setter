@@ -208,3 +208,12 @@ def test_unknown_time_zone_falls_back_to_the_coach(world):
     eng, _, _, mem = world
     eng.on_inbound_sms(J, "Thursday after 3", NOW, lead_timezone="Pacific Standard")
     assert mem.get("c1").timezone is None and mem.get("c1").window_start.hour == 15
+
+
+def test_help_reply_names_the_sender_and_how_to_stop_even_after_stop(world):
+    eng, ghl, voice, mem = world
+    eng.on_inbound_sms(J, "Thursday after 3", NOW)
+    assert eng.on_inbound_sms(J, "HELP", NOW) == "help_sent"
+    assert "Reply STOP" in ghl.sms[-1]["message"] and len(mem.queued("c1")) == 1  # the callback stays
+    eng.on_inbound_sms(J, "STOP", NOW)
+    assert eng.on_inbound_sms(J, "help", NOW) == "help_sent"

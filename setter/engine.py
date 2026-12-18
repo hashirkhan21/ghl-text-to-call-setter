@@ -54,11 +54,11 @@ class Engine:
     def __init__(self, memory: Memory, ghl, voice, calendar_id: str, tz: str = "America/Chicago",
                  callback_delay=timedelta(minutes=5), slot_minutes: int = 30,
                  call_hours: tuple[int, int] = (9, 20), coach_name: str = "the coach",
-                 max_attempts: int = 2, retry_delay=timedelta(hours=3)):
+                 max_attempts: int = 2, retry_delay=timedelta(hours=3), business_name: str = "the coaching team"):
         self.m, self.ghl, self.voice = memory, ghl, voice
         self.calendar_id, self.tz = calendar_id, ZoneInfo(tz)
         self.callback_delay, self.slot_minutes, self.call_hours = callback_delay, slot_minutes, call_hours
-        self.coach_name = coach_name
+        self.coach_name, self.business_name = coach_name, business_name
         self.max_attempts, self.retry_delay = max_attempts, retry_delay
         self.usage: dict[str, Usage] = {}
         self.audit: list[str] = []  # human-readable log of every decision
@@ -141,6 +141,13 @@ class Engine:
         self.m.log(c.contact_id, now, "sms", "in", text)
         self._use(c.contact_id).sms_segments += sms_segments(text)
         intents = classify(text, now)
+
+        if "help" in intents:  # carriers expect a HELP reply even from a contact who opted out
+            self._sms(c, f"{self.business_name}: AI assistant for booking your strategy call. "
+                         "Reply STOP to stop all texts and calls, or TEXT ONLY for no calls. "
+                         "Msg & data rates may apply.", now)
+            self._note(now, f"[{c.first_name}] HELP keyword: sent who we are and how to stop")
+            return "help_sent"
 
         if c.opted_out:
             if text.strip().lower() in ("start", "unstop", "yes"):

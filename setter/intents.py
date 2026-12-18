@@ -5,6 +5,7 @@ import re
 
 from .timeparse import parse_window
 
+HELP = {"help", "info"}
 OPT_OUT = {"stop", "stopall", "unsubscribe", "cancel", "end", "quit", "optout", "opt out"}
 NO_CALLS = [r"\bdon'?t call\b", r"\bdo not call\b", r"\bno calls?\b", r"\btext only\b", r"\bstop calling\b"]
 HUMAN = [r"\b(real |actual )?(person|human)\b", r"\bspeak (to|with) (someone|the coach|a coach)\b",
@@ -19,6 +20,8 @@ def classify(text: str, now) -> set[str]:
     found: set[str] = set()
     if t.replace(".", "").replace("!", "") in OPT_OUT:
         return {"opt_out"}  # a bare STOP keyword ends all contact, nothing else matters
+    if t.replace(".", "").replace("?", "").replace("!", "") in HELP:
+        return {"help"}  # bare HELP keyword: who's texting and how to stop ("can you help me" is not this)
     if any(re.search(p, t) for p in NO_CALLS):
         found.add("no_calls")
     if any(re.search(p, t) for p in HUMAN):

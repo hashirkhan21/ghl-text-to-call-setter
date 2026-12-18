@@ -47,7 +47,9 @@ def build_engine() -> Engine:
     return Engine(Memory(os.environ.get("SETTER_DB", "setter.db")),
                   GHLClient(os.environ["GHL_TOKEN"], os.environ["GHL_LOCATION_ID"]),
                   build_voice(),
-                  calendar_id=os.environ["GHL_CALENDAR_ID"], tz=os.environ.get("COACH_TZ", "America/Chicago"))
+                  calendar_id=os.environ["GHL_CALENDAR_ID"], tz=os.environ.get("COACH_TZ", "America/Chicago"),
+                  coach_name=os.environ.get("COACH_NAME", "the coach"),
+                  business_name=os.environ.get("BUSINESS_NAME", "the coaching team"))
 
 
 def create_app(engine: Engine | None = None, secret: str | None = None, clock=None) -> FastAPI:
