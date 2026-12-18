@@ -185,3 +185,26 @@ def test_answered_call_is_not_treated_as_missed(world):
     eng.on_call_ended(J, t, 140, ended_reason="customer-ended-call")
     assert mem.queued("c1") == []
     assert [cb.status for cb in mem.all_callbacks("c1")] == ["done"]
+
+
+def test_pacific_lead_gets_times_and_calling_hours_on_their_own_clock(world):
+    eng, ghl, voice, mem = world
+    early = datetime(2027, 1, 5, 8, 30, tzinfo=TZ)  # 8:30 Central = 6:30 Pacific
+    assert eng.on_inbound_sms(J, "Thursday after 3", early, lead_timezone="America/Los_Angeles") == "callback_queued"
+    c = mem.get("c1")
+    assert c.timezone == "America/Los_Angeles"
+    assert c.window_start.isoformat() == "2027-01-07T15:00:00-08:00"  # 3 PM their time, 5 PM the coach's
+    eng.run_due_callbacks(early + timedelta(minutes=5))
+    assert voice.calls == []  # 9 AM Central is still 7 AM for them
+    [cb] = mem.queued("c1")
+    assert cb.due_at.isoformat() == "2027-01-05T09:00:00-08:00"
+    slots = eng.handle_tool(J, "get_available_slots", {}, early)
+    assert slots.startswith("Open times, in the lead's Pacific time: Thu Jan 7 at 3 PM (start_time 2027-01-07T17:00:00-06:00)")
+    eng.handle_tool(J, "book_appointment", {"start_time": "2027-01-07T17:00:00-06:00"}, early)
+    assert ghl.sms[-1]["message"].startswith("You're booked with the coach for Thu Jan 7 at 3 PM (Pacific time)")
+
+
+def test_unknown_time_zone_falls_back_to_the_coach(world):
+    eng, _, _, mem = world
+    eng.on_inbound_sms(J, "Thursday after 3", NOW, lead_timezone="Pacific Standard")
+    assert mem.get("c1").timezone is None and mem.get("c1").window_start.hour == 15

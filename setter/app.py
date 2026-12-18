@@ -91,7 +91,8 @@ def create_app(engine: Engine | None = None, secret: str | None = None, clock=No
         if message_id and not eng().m.first_time(str(message_id)):
             return {"result": "duplicate_ignored"}  # a retried webhook must not queue or text twice
         try:
-            return {"result": eng().on_inbound_sms(phone, text, clock())}
+            tz = body.get("timezone") or (body.get("contact") or {}).get("timezone")
+            return {"result": eng().on_inbound_sms(phone, text, clock(), lead_timezone=tz)}
         except Exception:
             if message_id:
                 eng().m.forget_message(str(message_id))  # failed, so the retry must be processed

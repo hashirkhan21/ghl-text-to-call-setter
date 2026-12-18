@@ -24,6 +24,7 @@ class Contact:
     preference_text: str | None = None
     open_question: str | None = None
     offered_slots: list[str] = field(default_factory=list)
+    timezone: str | None = None  # the lead's own zone (GHL contact.timezone); None means the coach's
 
 
 @dataclass

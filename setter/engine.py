@@ -8,7 +8,7 @@ GHL webhook  -> any booking cancels the queued callback
 from __future__ import annotations
 
 from datetime import datetime, time, timedelta
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .cost import Usage, sms_segments
 from .intents import classify
@@ -18,8 +18,25 @@ from .timeparse import describe, parse_window
 BOOKED = {"booked", "confirmed", "new", "showed"}
 
 
-def fmt_slot(s: datetime) -> str:
+ZONE_NAMES = {"America/New_York": "Eastern", "America/Detroit": "Eastern", "America/Chicago": "Central",
+              "America/Denver": "Mountain", "America/Phoenix": "Arizona", "America/Los_Angeles": "Pacific",
+              "America/Anchorage": "Alaska", "Pacific/Honolulu": "Hawaii"}
+
+
+def fmt_slot(s: datetime, tz: ZoneInfo | None = None) -> str:
+    s = s.astimezone(tz) if tz else s
     return s.strftime("%a %b %-d at %-I:%M %p").replace(":00 ", " ")
+
+
+def zone_label(tz: ZoneInfo, at: datetime) -> str:
+    return ZONE_NAMES.get(str(tz)) or at.astimezone(tz).strftime("%Z")
+
+
+def valid_zone(name: str | None) -> str | None:
+    try:
+        return str(ZoneInfo(name)) if name else None
+    except (ZoneInfoNotFoundError, ValueError):
+        return None
 
 
 # Call outcomes that mean nobody talked to the lead (Vapi endedReason / Retell disconnection_reason).
@@ -47,6 +64,10 @@ class Engine:
         self.audit: list[str] = []  # human-readable log of every decision
 
     # helpers
+    def lead_tz(self, c: Contact) -> ZoneInfo:
+        """Times the lead reads or says, and calling hours, are in the lead's zone; the calendar stays the coach's."""
+        return ZoneInfo(c.timezone) if valid_zone(c.timezone) else self.tz
+
     def _note(self, now: datetime, text: str) -> None:
         self.audit.append(f"{now.astimezone(self.tz):%a %H:%M} {text}")
 
@@ -81,7 +102,7 @@ class Engine:
         end = start + timedelta(minutes=self.slot_minutes)
         existing = self.upcoming(c, now)
         if existing:  # a lead who's already booked gets their booking moved, never a second one
-            action = f"moved from {fmt_slot(datetime.fromisoformat(existing[0]['startTime']))} to"
+            action = f"moved from {fmt_slot(datetime.fromisoformat(existing[0]['startTime']), self.tz)} to"
             appt = self.ghl.update_appointment(existing[0]["id"], start, end)
         else:
             appt = self.ghl.create_appointment(self.calendar_id, c.contact_id, start, end,
@@ -90,9 +111,11 @@ class Engine:
         n = self.m.cancel_callbacks(c.contact_id, f"booked on {via}")
         c.open_question, c.offered_slots = None, []
         self.m.save(c)
-        self._note(now, f"[{c.first_name}] {action} {fmt_slot(start)} via {via}; {n} queued callback(s) cancelled")
+        self._note(now, f"[{c.first_name}] {action} {fmt_slot(start, self.tz)} via {via}; {n} queued callback(s) cancelled")
         verb = "moved to" if existing else f"booked with {self.coach_name} for"
-        self._sms(c, f"You're {verb} {fmt_slot(start)} (Central). Reply here if you need to change it.", now)
+        tz = self.lead_tz(c)
+        self._sms(c, f"You're {verb} {fmt_slot(start, tz)} ({zone_label(tz, start)} time). "
+                     "Reply here if you need to change it.", now)
         return appt
 
     def offer_slots_by_sms(self, c: Contact, now: datetime, lead_in: str) -> str:
@@ -102,16 +125,19 @@ class Engine:
         if not found:
             self._sms(c, "I don't see an open time then. Is there another day that works?", now)
             return "no_slots"
-        lines = " ".join(f"{i + 1}) {fmt_slot(s)}" for i, s in enumerate(found))
+        lines = " ".join(f"{i + 1}) {fmt_slot(s, self.lead_tz(c))}" for i, s in enumerate(found))
         self._sms(c, f"{lead_in} {lines}. Reply 1, 2 or 3 to book.", now)
         return "slots_offered_by_sms"
 
     # 1. inbound SMS
-    def on_inbound_sms(self, phone: str, text: str, now: datetime) -> str:
+    def on_inbound_sms(self, phone: str, text: str, now: datetime, lead_timezone: str | None = None) -> str:
         c = self.m.get_by_phone(phone)
         if not c:
             self._note(now, f"SMS from unknown number ignored")
             return "unknown_contact"
+        if valid_zone(lead_timezone) and lead_timezone != c.timezone:
+            c.timezone = valid_zone(lead_timezone)
+            self.m.save(c)
         self.m.log(c.contact_id, now, "sms", "in", text)
         self._use(c.contact_id).sms_segments += sms_segments(text)
         intents = classify(text, now)
@@ -154,7 +180,7 @@ class Engine:
                 self.book(c, datetime.fromisoformat(c.offered_slots[pick]), now, "SMS")
                 return "booked"
 
-        window = parse_window(text, now.astimezone(self.tz))
+        window = parse_window(text, now.astimezone(self.lead_tz(c)))
         if window:
             c.window_start, c.window_end, c.preference_text = *window, text
             self._note(now, f"[{c.first_name}] remembered preference: {describe(window)}")
@@ -170,7 +196,7 @@ class Engine:
 
         booked = self.upcoming(c, now)
         if booked and not (window and "reschedule" in intents):
-            self._sms(c, f"You're already booked for {fmt_slot(datetime.fromisoformat(booked[0]['startTime']))}. "
+            self._sms(c, f"You're already booked for {fmt_slot(datetime.fromisoformat(booked[0]['startTime']), self.lead_tz(c))}. "
                          "Reply with a new day if you'd like to move it.", now)
             return "already_booked"
         if booked:  # someone already booked never needs a sales call; move it by text
@@ -216,10 +242,11 @@ class Engine:
                 self._note(now, f"[{c.first_name}] call stopped: {reason}")
                 results.append((c.first_name, f"stopped: {reason}"))
                 continue
-            local = now.astimezone(self.tz)
+            tz = self.lead_tz(c)  # calling hours are the lead's local hours
+            local = now.astimezone(tz)
             start_h, end_h = self.call_hours
             if not (start_h <= local.hour < end_h):
-                nxt = datetime.combine(local.date() + timedelta(days=local.hour >= end_h), time(start_h), self.tz)
+                nxt = datetime.combine(local.date() + timedelta(days=local.hour >= end_h), time(start_h), tz)
                 self.m.queue_callback(c.contact_id, nxt)
                 self._note(now, f"[{c.first_name}] outside calling hours, moved to {nxt:%a %H:%M}")
                 results.append((c.first_name, "deferred"))
@@ -240,7 +267,8 @@ class Engine:
             "open_question": c.open_question or "none",
             "application": "; ".join(f"{k}: {v}" for k, v in c.application.items()),
             "recent_messages": " | ".join(f"{h['direction']} {h['channel']}: {h['text']}" for h in history),
-            "today": now.astimezone(self.tz).strftime("%A %B %-d"),
+            "today": now.astimezone(self.lead_tz(c)).strftime("%A %B %-d"),
+            "lead_time_zone": zone_label(self.lead_tz(c), now),
         }
 
     # 3. GoHighLevel appointment webhook
@@ -265,15 +293,17 @@ class Engine:
             return "I couldn't find this contact. Offer to have the team follow up."
         self.m.log(c.contact_id, now, "voice", "tool", f"{name}({args})")
         if name == "get_available_slots":
-            window = parse_window(args.get("day_hint", ""), now.astimezone(self.tz)) if args.get("day_hint") else None
+            window = parse_window(args.get("day_hint", ""), now.astimezone(self.lead_tz(c))) if args.get("day_hint") else None
             found = self.slots(c, now, window)
             c.offered_slots = [s.isoformat() for s in found]
             self.m.save(c)
             if not found:
                 return "No open times in that window. Ask what other day works."
-            return "Open times: " + "; ".join(f"{fmt_slot(s)} (start_time {s.isoformat()})" for s in found)
+            tz = self.lead_tz(c)
+            return (f"Open times, in the lead's {zone_label(tz, now)} time: "
+                    + "; ".join(f"{fmt_slot(s, tz)} (start_time {s.isoformat()})" for s in found))
         if name == "update_preference":
-            window = parse_window(args.get("text", ""), now.astimezone(self.tz))
+            window = parse_window(args.get("text", ""), now.astimezone(self.lead_tz(c)))
             if not window:
                 return "Couldn't tell which day they mean. Ask them to name a day."
             c.window_start, c.window_end, c.preference_text = *window, args["text"]
@@ -285,7 +315,7 @@ class Engine:
             if start not in self.ghl.free_slots(self.calendar_id, start, start + timedelta(minutes=1), str(self.tz)):
                 return "That time was just taken. Call get_available_slots and offer another."
             self.book(c, start, now, "the call")
-            return f"Booked {fmt_slot(start)}. Confirm it and tell them a text confirmation is on its way."
+            return f"Booked {fmt_slot(start, self.lead_tz(c))}. Confirm it and tell them a text confirmation is on its way."
         if name == "transfer_to_human":
             c.needs_human = True
             self.m.save(c)

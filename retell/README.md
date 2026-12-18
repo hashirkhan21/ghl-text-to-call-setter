@@ -7,8 +7,8 @@ tools, pre-dial guard and missed-call handling apply.
 (create-phone-call, custom functions, the `call_ended` webhook).
 
 1. Create a single-prompt agent. Paste [prompt.md](prompt.md) as its prompt; the `{{first_name}}`,
-   `{{preferred_time}}`, `{{their_words}}`, `{{open_question}}`, `{{application}}`, `{{recent_messages}}`
-   and `{{today}}` placeholders are filled from `retell_llm_dynamic_variables` on every call.
+   `{{preferred_time}}`, `{{their_words}}`, `{{open_question}}`, `{{application}}`, `{{recent_messages}}`,
+   `{{today}}` and `{{lead_time_zone}}` placeholders are filled from `retell_llm_dynamic_variables` on every call.
 2. Add the five functions in [functions.json](functions.json) as Custom Functions, each POSTing to
    `https://<your-host>/webhooks/retell/function?secret=<WEBHOOK_SECRET>` with the full payload
    (`name`, `args`, `call`), not "args only".

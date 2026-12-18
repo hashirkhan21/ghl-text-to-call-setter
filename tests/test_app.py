@@ -91,3 +91,11 @@ def test_retried_sms_webhook_is_ignored(world):
     assert c.post("/webhooks/ghl/inbound-sms", headers=h, json=body).json()["result"] == "callback_queued"
     assert c.post("/webhooks/ghl/inbound-sms", headers=h, json=body).json()["result"] == "duplicate_ignored"
     assert len(world[1].sms) == 1
+
+
+def test_inbound_sms_carries_the_lead_time_zone(world):
+    c, h = client(world)
+    c.post("/webhooks/ghl/inbound-sms", headers=h, json={"phone": "+15550000001", "message": "Thursday after 3",
+                                                          "timezone": "America/New_York"})
+    assert world[3].get("c1").timezone == "America/New_York"
+    assert world[3].get("c1").window_start.isoformat() == "2027-01-07T15:00:00-05:00"

@@ -37,6 +37,7 @@ Lead texts "Thursday after 3, but how does the coaching work?"
 cron tick (every minute)
   -> pre-dial guard: opted out? calls withdrawn? asked for a person?
                      already booked? (live check of the lead's GHL appointments)
+                     inside 9am-8pm on the LEAD's clock? (GHL contact time zone, else the coach's)
   -> Vapi call with memory as variables: preferred time, their words, open question, application answers
 on the call (tools hit /webhooks/vapi)
   -> get_available_slots   live free slots from the coach's GHL calendar, inside the saved window
