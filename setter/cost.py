@@ -15,7 +15,7 @@ class Rates:
     llm_per_1k_output: float
 
     @classmethod
-    def from_env(cls) -> "Rates":
+    def from_env(cls) -> Rates:
         return cls(*(float(os.environ[k]) for k in (
             "RATE_SMS_PER_SEGMENT", "RATE_VOICE_PER_MINUTE", "RATE_LLM_PER_1K_INPUT", "RATE_LLM_PER_1K_OUTPUT")))
 

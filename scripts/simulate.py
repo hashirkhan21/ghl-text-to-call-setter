@@ -126,7 +126,7 @@ def main():
     w.tool("+15550100001", "update_preference", {"text": "Friday morning would be better"})
     r = w.tool("+15550100001", "get_available_slots", {})
     first = r.split("start_time ")[1].split(")")[0]
-    p(f"  - **Jordan:** The first one works.")
+    p("  - **Jordan:** The first one works.")
     w.tool("+15550100001", "book_appointment", {"start_time": first})
     w.end_call("+15550100001", 138)
     w.sms_replies()

@@ -34,7 +34,7 @@ class GHLClient:
         data = self._req("GET", f"/calendars/{calendar_id}/free-slots", query={
             "startDate": int(start.timestamp() * 1000), "endDate": int(end.timestamp() * 1000), "timezone": tz})
         out = []
-        for day, val in data.items():
+        for val in data.values():
             if isinstance(val, dict) and "slots" in val:
                 out += [datetime.fromisoformat(s) for s in val["slots"]]
         return sorted(s for s in out if start <= s < end)

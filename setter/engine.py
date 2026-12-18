@@ -133,7 +133,7 @@ class Engine:
     def on_inbound_sms(self, phone: str, text: str, now: datetime, lead_timezone: str | None = None) -> str:
         c = self.m.get_by_phone(phone)
         if not c:
-            self._note(now, f"SMS from unknown number ignored")
+            self._note(now, "SMS from unknown number ignored")
             return "unknown_contact"
         if valid_zone(lead_timezone) and lead_timezone != c.timezone:
             c.timezone = valid_zone(lead_timezone)
@@ -196,7 +196,8 @@ class Engine:
 
         booked = self.upcoming(c, now)
         if booked and not (window and "reschedule" in intents):
-            self._sms(c, f"You're already booked for {fmt_slot(datetime.fromisoformat(booked[0]['startTime']), self.lead_tz(c))}. "
+            when = fmt_slot(datetime.fromisoformat(booked[0]["startTime"]), self.lead_tz(c))
+            self._sms(c, f"You're already booked for {when}. "
                          "Reply with a new day if you'd like to move it.", now)
             return "already_booked"
         if booked:  # someone already booked never needs a sales call; move it by text

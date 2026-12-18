@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import hmac
 import os
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 import logging
 
@@ -54,7 +54,7 @@ def create_app(engine: Engine | None = None, secret: str | None = None, clock=No
     app = FastAPI(title="GHL text-to-call setter")
     state = {"engine": engine}
     secret = secret if secret is not None else os.environ.get("WEBHOOK_SECRET", "")
-    clock = clock or (lambda: datetime.now(timezone.utc))
+    clock = clock or (lambda: datetime.now(UTC))
 
     def eng() -> Engine:
         if state["engine"] is None:
