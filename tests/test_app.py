@@ -99,3 +99,28 @@ def test_inbound_sms_carries_the_lead_time_zone(world):
                                                           "timezone": "America/New_York"})
     assert world[3].get("c1").timezone == "America/New_York"
     assert world[3].get("c1").window_start.isoformat() == "2027-01-07T15:00:00-05:00"
+
+
+def test_vapi_end_of_call_report_delivered_twice_texts_once(world):
+    eng, ghl, voice, mem = world
+    c, h = client(world, NOW + timedelta(minutes=5))
+    eng.on_inbound_sms("+15550000001", "Thursday after 3", NOW)
+    eng.run_due_callbacks(NOW + timedelta(minutes=5))
+    report = {"message": {"type": "end-of-call-report",
+                          "call": {"id": "call-1", "customer": {"number": "+15550000001"}},
+                          "endedReason": "customer-did-not-answer", "durationSeconds": 0}}
+    assert c.post("/webhooks/vapi", headers=h, json=report).json()["result"] == "retry_queued"
+    assert c.post("/webhooks/vapi", headers=h, json=report).json()["result"] == "duplicate_ignored"
+    assert sum(m["message"].startswith("Sorry I missed you") for m in ghl.sms) == 1
+    assert len(mem.queued("c1")) == 1
+
+
+def test_retell_call_ended_delivered_twice_counts_once(world):
+    c, _ = client(world)
+    event = {"event": "call_ended", "call": {"call_id": "r1", "direction": "outbound", "to_number": "+15550000001",
+                                             "duration_ms": 95000, "disconnection_reason": "user_hangup",
+                                             "call_cost": {"combined_cost": 21}}}
+    assert c.post("/webhooks/retell/events?secret=s", json=event).json()["result"] == "recorded"
+    assert c.post("/webhooks/retell/events?secret=s", json=event).json()["result"] == "duplicate_ignored"
+    u = world[0].usage["c1"]
+    assert u.call_seconds == 95 and u.platform_reported_cost == 0.21

@@ -46,6 +46,8 @@ on the call (tools hit /webhooks/vapi)
   -> transfer_to_human / opt_out
 end-of-call report says no answer / busy / voicemail
   -> "Sorry I missed you" + three open times by text, one retry 3h later, never more than 2 calls
+  -> the same report delivered twice (Vapi/Retell retry webhooks) is ignored by call id:
+     one text, one retry, minutes counted once
 GHL appointment webhook (lead booked via the link)
   -> cancels any queued callback; the pre-dial guard catches it if that webhook is missed
 Booked lead texts "can't make Thursday, can we do Friday morning?"

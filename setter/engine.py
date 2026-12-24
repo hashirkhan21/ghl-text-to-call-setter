@@ -359,10 +359,24 @@ class Engine:
 
     def on_call_ended(self, phone: str, now: datetime, seconds: float, transcript: str = "",
                       platform_cost: float | None = None, tokens: tuple[int, int] = (0, 0),
-                      ended_reason: str | None = None) -> None:
+                      ended_reason: str | None = None, call_id: str | None = None) -> str:
+        """Vapi and Retell retry this webhook, so the same call can end twice. With the call's id, the
+        repeat is ignored: no second "Sorry I missed you" text, no second retry, no double-counted minutes."""
         c = self.m.get_by_phone(phone)
         if not c:
-            return
+            return "unknown_contact"
+        if call_id and not self.m.first_time(f"call-ended:{call_id}"):
+            self._note(now, f"[{c.first_name}] call-ended for {call_id} arrived again: ignored")
+            return "duplicate_ignored"
+        try:
+            return self._record_call_end(c, now, seconds, transcript, platform_cost, tokens, ended_reason)
+        except Exception:
+            if call_id:
+                self.m.forget_message(f"call-ended:{call_id}")  # failed (e.g. GHL down): the retry must go through
+            raise
+
+    def _record_call_end(self, c: Contact, now: datetime, seconds: float, transcript: str,
+                         platform_cost: float | None, tokens: tuple[int, int], ended_reason: str | None) -> str:
         u = self._use(c.contact_id)
         u.call_seconds += seconds
         u.llm_input_tokens += tokens[0]
@@ -373,9 +387,9 @@ class Engine:
         if not missed(ended_reason, seconds):
             self.m.finish_dialing(c.contact_id)
             self._note(now, f"[{c.first_name}] call ended after {int(seconds)}s")
-            return
+            return "recorded"
         self.m.finish_dialing(c.contact_id, "no_answer", ended_reason)
-        self.on_missed_call(c, now, ended_reason)
+        return self.on_missed_call(c, now, ended_reason)
 
     def on_missed_call(self, c: Contact, now: datetime, ended_reason: str | None) -> str:
         """Nobody picked up: text the times instead, and try one more call later (up to max_attempts)."""

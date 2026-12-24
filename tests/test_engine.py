@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta
 
+import pytest
+
 from conftest import NOW, TZ
 
 J, A = "+15550000001", "+15550000002"
@@ -226,3 +228,46 @@ def test_help_reply_names_the_sender_and_how_to_stop_even_after_stop(world):
     assert "Reply STOP" in ghl.sms[-1]["message"] and len(mem.queued("c1")) == 1  # the callback stays
     eng.on_inbound_sms(J, "STOP", NOW)
     assert eng.on_inbound_sms(J, "help", NOW) == "help_sent"
+
+
+def test_same_call_ended_event_twice_is_handled_once(world):
+    eng, ghl, voice, mem = world
+    eng.on_inbound_sms(J, "Thursday after 3", NOW)
+    t = NOW + timedelta(minutes=5)
+    [(_, dialing)] = eng.run_due_callbacks(t)
+    call_id = dialing.split()[-1]
+    assert eng.on_call_ended(J, t, 0, ended_reason="customer-did-not-answer", call_id=call_id) == "retry_queued"
+    texts, [retry] = len(ghl.sms), mem.queued("c1")
+    assert eng.on_call_ended(J, t + timedelta(seconds=30), 0, ended_reason="customer-did-not-answer",
+                             call_id=call_id) == "duplicate_ignored"
+    assert len(ghl.sms) == texts  # one "Sorry I missed you", not two
+    assert mem.queued("c1") == [retry] and retry.due_at == t + timedelta(hours=3)  # retry not pushed back
+    assert [cb.status for cb in mem.all_callbacks("c1")] == ["no_answer", "queued"]  # counted as one missed call
+    # the retry is a new call with its own id, so its end is still handled
+    t2 = t + timedelta(hours=3)
+    eng.run_due_callbacks(t2)
+    assert eng.on_call_ended(J, t2, 0, ended_reason="voicemail", call_id="call-2") == "text_only"
+
+
+def test_repeated_answered_call_end_counts_minutes_once(world):
+    eng, *_ , mem = world
+    eng.on_inbound_sms(J, "Thursday after 3", NOW)
+    t = NOW + timedelta(minutes=5)
+    eng.run_due_callbacks(t)
+    for _ in range(2):
+        eng.on_call_ended(J, t, 140, ended_reason="customer-ended-call", call_id="call-1", platform_cost=0.3)
+    assert eng.usage["c1"].call_seconds == 140 and eng.usage["c1"].platform_reported_cost == 0.3
+    assert sum(h["direction"] == "summary" for h in mem.history("c1")) == 1
+
+
+def test_call_end_that_failed_is_processed_on_the_retry(world):
+    eng, ghl, voice, mem = world
+    eng.on_inbound_sms(J, "Thursday after 3", NOW)
+    t = NOW + timedelta(minutes=5)
+    eng.run_due_callbacks(t)
+    real_send, ghl.send_sms = ghl.send_sms, lambda *a: (_ for _ in ()).throw(RuntimeError("GHL down"))
+    with pytest.raises(RuntimeError):
+        eng.on_call_ended(J, t, 0, ended_reason="customer-busy", call_id="call-1")
+    ghl.send_sms = real_send
+    assert eng.on_call_ended(J, t, 0, ended_reason="customer-busy", call_id="call-1") == "retry_queued"
+    assert ghl.sms[-1]["message"].startswith("Sorry I missed you")

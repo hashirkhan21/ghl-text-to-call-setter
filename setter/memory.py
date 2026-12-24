@@ -52,7 +52,8 @@ class Memory:
         self.db.executescript(SCHEMA)
 
     def first_time(self, message_id: str) -> bool:
-        """True the first time a webhook's message id is seen; GHL may deliver the same reply twice."""
+        """True the first time a webhook's id is seen (an SMS message id, or "call-ended:<call id>");
+        GHL and the voice platforms may deliver the same event twice."""
         return self.db.execute("insert or ignore into seen_messages values (?)", (message_id,)).rowcount == 1
 
     def forget_message(self, message_id: str) -> None:

@@ -86,4 +86,5 @@ def parse_retell_call_ended(payload: dict) -> dict | None:
             "seconds": (call.get("duration_ms") or 0) / 1000,
             "transcript": call.get("transcript") or "",
             "platform_cost": cost / 100 if cost is not None else None,
-            "ended_reason": call.get("disconnection_reason")}
+            "ended_reason": call.get("disconnection_reason"),
+            "call_id": call.get("call_id")}

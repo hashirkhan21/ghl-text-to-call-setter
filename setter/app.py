@@ -117,9 +117,10 @@ def create_app(engine: Engine | None = None, secret: str | None = None, clock=No
         if msg.get("type") == "end-of-call-report":
             call = msg.get("call") or {}
             phone = (call.get("customer") or {}).get("number")
-            eng().on_call_ended(phone, clock(), float(msg.get("durationSeconds") or 0),
-                                (msg.get("artifact") or {}).get("transcript") or msg.get("transcript") or "",
-                                msg.get("cost"), ended_reason=msg.get("endedReason"))
+            result = eng().on_call_ended(phone, clock(), float(msg.get("durationSeconds") or 0),
+                                         (msg.get("artifact") or {}).get("transcript") or msg.get("transcript") or "",
+                                         msg.get("cost"), ended_reason=msg.get("endedReason"), call_id=call.get("id"))
+            return {"ok": True, "result": result}
         return {"ok": True}
 
     @app.post("/webhooks/retell/function")
@@ -134,7 +135,8 @@ def create_app(engine: Engine | None = None, secret: str | None = None, clock=No
         ended = parse_retell_call_ended(await req.json())
         if ended:
             phone = ended.pop("phone")
-            eng().on_call_ended(phone, clock(), ended.pop("seconds"), ended.pop("transcript"), **ended)
+            result = eng().on_call_ended(phone, clock(), ended.pop("seconds"), ended.pop("transcript"), **ended)
+            return {"ok": True, "result": result}
         return {"ok": True}
 
     @app.post("/tasks/run-callbacks")
