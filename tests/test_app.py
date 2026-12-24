@@ -124,3 +124,13 @@ def test_retell_call_ended_delivered_twice_counts_once(world):
     assert c.post("/webhooks/retell/events?secret=s", json=event).json()["result"] == "duplicate_ignored"
     u = world[0].usage["c1"]
     assert u.call_seconds == 95 and u.platform_reported_cost == 0.21
+
+
+def test_rep_takeover_webhook_cancels_the_queued_call(world):
+    c, h = client(world)
+    c.post("/webhooks/ghl/inbound-sms", headers=h, json={"phone": "+15550000001", "message": "Thursday after 3"})
+    assert c.post("/webhooks/ghl/rep-takeover", json={"contact_id": "c1"}).status_code == 401
+    r = c.post("/webhooks/ghl/rep-takeover", headers=h, json={"contactId": "c1", "user": "Maria"})
+    assert r.json()["result"] == "cancelled_1"
+    assert client(world, NOW + timedelta(minutes=10))[0].post("/tasks/run-callbacks", headers=h).json()["results"] == []
+    assert world[2].calls == []

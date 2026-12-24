@@ -27,6 +27,7 @@ flowchart TD
     V -->|get slots / change of mind / book| K[GHL appointment created or moved + confirmation text]
     V -->|no answer, busy, voicemail| M[Times by text, one retry 3h later, max 2 calls]
     L[Lead books via link: GHL webhook] -->|cancels| Q
+    R[Rep tags ai-setter-paused: takeover webhook] -->|cancels, AI stays silent| Q
 ```
 
 ```
@@ -35,7 +36,8 @@ Lead texts "Thursday after 3, but how does the coaching work?"
   -> SMS: "I'll call you in about 5 minutes..."         only if the lead consented to calls
   -> callback queued (one per lead; a new text moves it)
 cron tick (every minute)
-  -> pre-dial guard: opted out? calls withdrawn? asked for a person?
+  -> pre-dial guard: opted out? calls withdrawn? asked for a person? a rep took over?
+                     (live check of the contact's tags in GHL)
                      already booked? (live check of the lead's GHL appointments)
                      inside 9am-8pm on the LEAD's clock? (GHL contact time zone, else the coach's)
   -> Vapi call with memory as variables: preferred time, their words, open question, application answers
@@ -50,6 +52,9 @@ end-of-call report says no answer / busy / voicemail
      one text, one retry, minutes counted once
 GHL appointment webhook (lead booked via the link)
   -> cancels any queued callback; the pre-dial guard catches it if that webhook is missed
+Rep takes the lead over (tags the contact ai-setter-paused in GHL)
+  -> takeover webhook cancels the queued call; later texts are logged for the rep, no AI reply, no call
+  -> the pre-dial guard catches it if that webhook is missed; a STOP still opts the lead out
 Booked lead texts "can't make Thursday, can we do Friday morning?"
   -> new times by text, no call; the pick MOVES the existing GHL appointment (never a second booking)
 ```

@@ -2,6 +2,7 @@
 
   POST /webhooks/ghl/inbound-sms   GHL workflow "Customer Replied" -> custom webhook (phone, message)
   POST /webhooks/ghl/appointment   GHL workflow "Appointment Status" or the AppointmentCreate webhook
+  POST /webhooks/ghl/rep-takeover  GHL workflow "Contact Tag added: ai-setter-paused" (contact_id)
   POST /webhooks/vapi              Vapi server URL: tool-calls and end-of-call-report
   POST /webhooks/retell/function   Retell custom functions (same five tools)
   POST /webhooks/retell/events     Retell agent webhook: call_ended
@@ -104,6 +105,13 @@ def create_app(engine: Engine | None = None, secret: str | None = None, clock=No
     async def appointment(req: Request, x_webhook_secret: str | None = Header(None)):
         check(x_webhook_secret, req)
         return {"result": eng().on_appointment_webhook(await req.json(), clock())}
+
+    @app.post("/webhooks/ghl/rep-takeover")
+    async def rep_takeover(req: Request, x_webhook_secret: str | None = Header(None)):
+        check(x_webhook_secret, req)
+        body = await req.json()
+        cid = body.get("contact_id") or body.get("contactId") or (body.get("contact") or {}).get("id")
+        return {"result": eng().on_rep_takeover(cid, clock(), body.get("rep") or body.get("user"))}
 
     @app.post("/webhooks/vapi")
     async def vapi(req: Request, x_webhook_secret: str | None = Header(None)):

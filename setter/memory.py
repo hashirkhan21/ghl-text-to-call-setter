@@ -18,6 +18,7 @@ class Contact:
     consent_voice: bool = False
     opted_out: bool = False
     needs_human: bool = False
+    rep_took_over: bool = False  # a team member owns the conversation now; the AI stays out of it
     application: dict = field(default_factory=dict)
     window_start: datetime | None = None
     window_end: datetime | None = None

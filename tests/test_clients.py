@@ -123,3 +123,9 @@ def test_retell_create_phone_call_body(monkeypatch):
     assert seen[0]["body"] == {"from_number": "+15559990000", "to_number": "+15550000001",
                                "retell_llm_dynamic_variables": {"first_name": "Jordan"},
                                "override_agent_id": "agent_1"}
+
+
+def test_contact_read_for_the_takeover_tag(monkeypatch):
+    seen = fake_urlopen(monkeypatch, {"contact": {"id": "c1", "tags": ["lead", "ai-setter-paused"]}})
+    assert "ai-setter-paused" in client().contact("c1")["tags"]
+    assert seen[0]["method"] == "GET" and seen[0]["url"] == "https://services.leadconnectorhq.com/contacts/c1"

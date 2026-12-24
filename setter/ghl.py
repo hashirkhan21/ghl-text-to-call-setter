@@ -5,6 +5,7 @@ Real endpoints (base https://services.leadconnectorhq.com, header Version: 2021-
   POST /calendars/events/appointments
   PUT  /calendars/events/appointments/{eventId}
   GET  /contacts/{contactId}/appointments
+  GET  /contacts/{contactId}               (tags: the pre-dial guard looks for the rep takeover tag)
   POST /conversations/messages            (type SMS, sent from the sub-account's number)
   POST /contacts/{contactId}/tags
 The real client has not been run against a live sub-account yet.
@@ -51,6 +52,9 @@ class GHLClient:
 
     def contact_appointments(self, contact_id: str) -> list[dict]:
         return self._req("GET", f"/contacts/{contact_id}/appointments").get("events", [])
+
+    def contact(self, contact_id: str) -> dict:
+        return self._req("GET", f"/contacts/{contact_id}").get("contact", {})
 
     def send_sms(self, contact_id: str, text: str) -> dict:
         return self._req("POST", "/conversations/messages", {"type": "SMS", "contactId": contact_id, "message": text})
@@ -100,6 +104,9 @@ class FakeGHL:
 
     def contact_appointments(self, contact_id):
         return [a for a in self.appointments if a["contactId"] == contact_id]
+
+    def contact(self, contact_id):
+        return {"id": contact_id, "tags": sorted(self.tags.get(contact_id, set()))}
 
     def send_sms(self, contact_id, text):
         self.sms.append({"contactId": contact_id, "message": text})

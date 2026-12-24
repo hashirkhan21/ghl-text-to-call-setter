@@ -3,7 +3,7 @@
 inbound SMS  -> memory (+ callback queue if the lead consented to calls)
 cron tick    -> pre-dial guard -> outbound call with memory loaded
 voice tools  -> live slots, booking, change of time, person, opt-out
-GHL webhook  -> any booking cancels the queued callback
+GHL webhook  -> any booking cancels the queued callback; a rep taking over cancels it too
 """
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from .memory import Contact, Memory
 from .timeparse import describe, parse_window
 
 BOOKED = {"booked", "confirmed", "new", "showed"}
+TAKEOVER_TAG = "ai-setter-paused"  # a rep adds this in GHL to take the lead over from the AI
 
 
 ZONE_NAMES = {"America/New_York": "Eastern", "America/Detroit": "Eastern", "America/Chicago": "Central",
@@ -168,6 +169,10 @@ class Engine:
             self._note(now, f"[{c.first_name}] opted out earlier: message logged, no reply, no call")
             return "ignored_opted_out"
 
+        if c.rep_took_over and "opt_out" not in intents:
+            self._note(now, f"[{c.first_name}] a rep has this lead: message logged for them, no AI reply, no call")
+            return "logged_for_rep"
+
         if "opt_out" in intents:
             c.opted_out = True
             self.m.save(c)
@@ -248,6 +253,12 @@ class Engine:
             return "no consent for calls"
         if c.needs_human:
             return "lead asked for a person"
+        if c.rep_took_over:
+            return "a rep took over the conversation"
+        if TAKEOVER_TAG in (self.ghl.contact(c.contact_id).get("tags") or []):
+            c.rep_took_over = True  # the takeover webhook was missed; the tag in GHL still counts
+            self.m.save(c)
+            return "a rep took over the conversation (found on the contact right before dialing)"
         if self.upcoming(c, now):
             return "lead already booked (found on the calendar right before dialing)"
         return None
@@ -306,6 +317,18 @@ class Engine:
             return "ignored"
         n = self.m.cancel_callbacks(c.contact_id, "lead booked independently (calendar webhook)")
         self._note(now, f"[{c.first_name}] booked independently: {n} queued callback(s) cancelled by webhook")
+        return f"cancelled_{n}"
+
+    # 3b. a rep takes the lead over (GHL workflow on the takeover tag)
+    def on_rep_takeover(self, contact_id: str, now: datetime, rep: str | None = None) -> str:
+        """A team member takes over: cancel the queued call and keep the AI out of the conversation."""
+        c = self.m.get(contact_id)
+        if not c:
+            return "unknown_contact"
+        c.rep_took_over = True
+        self.m.save(c)
+        n = self.m.cancel_callbacks(c.contact_id, f"{rep or 'a rep'} took over the conversation")
+        self._note(now, f"[{c.first_name}] {rep or 'a rep'} took over: {n} queued callback(s) cancelled, AI paused")
         return f"cancelled_{n}"
 
     # 4. voice agent tools
@@ -394,7 +417,7 @@ class Engine:
     def on_missed_call(self, c: Contact, now: datetime, ended_reason: str | None) -> str:
         """Nobody picked up: text the times instead, and try one more call later (up to max_attempts)."""
         c = self.m.get(c.contact_id)
-        if c.opted_out or c.needs_human or self.upcoming(c, now):
+        if c.opted_out or c.needs_human or c.rep_took_over or self.upcoming(c, now):
             self._note(now, f"[{c.first_name}] missed call ({ended_reason}); no follow-up needed")
             return "no_follow_up"
         attempts = sum(cb.status == "no_answer" for cb in self.m.all_callbacks(c.contact_id))

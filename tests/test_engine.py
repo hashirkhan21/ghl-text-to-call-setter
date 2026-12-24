@@ -271,3 +271,45 @@ def test_call_end_that_failed_is_processed_on_the_retry(world):
     ghl.send_sms = real_send
     assert eng.on_call_ended(J, t, 0, ended_reason="customer-busy", call_id="call-1") == "retry_queued"
     assert ghl.sms[-1]["message"].startswith("Sorry I missed you")
+
+
+def test_rep_takes_over_while_a_call_is_queued(world):
+    eng, ghl, voice, mem = world
+    assert eng.on_inbound_sms(J, "Thursday after 3", NOW) == "callback_queued"
+    t = NOW + timedelta(minutes=2)  # callback due at 10:05; the rep steps in at 10:02
+    assert eng.on_rep_takeover("c1", t, rep="Maria") == "cancelled_1"
+    assert mem.all_callbacks("c1")[0].reason == "Maria took over the conversation"
+    assert eng.run_due_callbacks(NOW + timedelta(minutes=10)) == [] and voice.calls == []
+    # the lead keeps texting: the rep sees it in GHL, the AI neither replies nor queues a new call
+    sent = len(ghl.sms)
+    assert eng.on_inbound_sms(J, "friday morning works better", t + timedelta(minutes=5)) == "logged_for_rep"
+    assert mem.queued("c1") == [] and len(ghl.sms) == sent
+    assert mem.history("c1")[-1]["text"] == "friday morning works better"
+
+
+def test_rep_takeover_webhook_missed_but_tag_stops_the_call(world):
+    eng, ghl, voice, mem = world
+    eng.on_inbound_sms(J, "Thursday after 3", NOW)
+    ghl.add_tags("c1", ["ai-setter-paused"])  # rep tagged the contact; the workflow webhook never arrived
+    res = eng.run_due_callbacks(NOW + timedelta(minutes=5))
+    assert voice.calls == [] and "a rep took over" in res[0][1]
+    assert mem.get("c1").rep_took_over is True
+    assert eng.on_inbound_sms(J, "hello?", NOW + timedelta(minutes=6)) == "logged_for_rep"
+
+
+def test_rep_takes_over_during_a_call_that_goes_unanswered(world):
+    eng, ghl, voice, mem = world
+    eng.on_inbound_sms(J, "Thursday after 3", NOW)
+    t = NOW + timedelta(minutes=5)
+    eng.run_due_callbacks(t)  # dialing
+    eng.on_rep_takeover("c1", t)
+    sent = len(ghl.sms)
+    assert eng.on_call_ended(J, t, 0, ended_reason="customer-did-not-answer", call_id="call-1") == "no_follow_up"
+    assert len(ghl.sms) == sent and mem.queued("c1") == []  # no "Sorry I missed you", no retry
+
+
+def test_stop_still_works_after_a_rep_took_over(world):
+    eng, ghl, voice, mem = world
+    eng.on_rep_takeover("c1", NOW)
+    assert eng.on_inbound_sms(J, "STOP", NOW) == "opted_out"
+    assert mem.get("c1").opted_out and "ai-setter-opted-out" in ghl.tags["c1"]
