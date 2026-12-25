@@ -51,3 +51,18 @@ def test_a_number_that_is_not_a_time_does_not_crash():
 def test_late_slot_stays_on_the_same_day():
     s, e = parse_window("Friday at 11:30pm", NOW)
     assert e.date() == s.date() and e > s
+
+
+def test_noon_tmrw_ranges_and_bare_clock_times():
+    day = NOW.date()
+
+    def hours(text):
+        s, e = parse_window(text, NOW)
+        return (s.date() - day).days, s.strftime("%H:%M"), e.strftime("%H:%M")
+
+    assert hours("tomorrow at noon")[1:] == ("12:00", "13:00")
+    assert hours("tmrw 3pm") == (1, "15:00", "16:00")
+    assert hours("tomorrow 10am-12pm")[1:] == ("10:00", "12:00")
+    assert hours("tomorrow 2 to 4")[1:] == ("14:00", "16:00")
+    assert hours("tomorrow 2:30")[1:] == ("14:30", "15:30")
+    assert parse_window("tomorrow 3-2", NOW) is None  # backwards range: let the model ask

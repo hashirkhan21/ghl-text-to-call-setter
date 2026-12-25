@@ -25,7 +25,17 @@ def _hour(num: str, ampm: str | None) -> int:
     return h
 
 
-def _clock(m: re.Match) -> time | None:
+class _Groups:
+    """Three regex groups (hour, minute, am/pm) picked from a larger match, for _clock."""
+
+    def __init__(self, *groups):
+        self._g = groups
+
+    def group(self, i: int):
+        return self._g[i - 1]
+
+
+def _clock(m) -> time | None:
     """The time in a matched "3", "3:30" or "3:30pm", or None if it isn't a clock time
     (as in "around 30 min"), so a stray number never crashes the parse."""
     hour, minute, ampm = m.group(1), m.group(2), m.group(3)
@@ -44,7 +54,7 @@ def _day(text: str, today: date) -> date | None:
     found: list[tuple[int, date]] = []
     for m in re.finditer(r"\b(today|tonight)\b", t):
         found.append((m.start(), today))
-    for m in re.finditer(r"\btomorrow\b", t):
+    for m in re.finditer(r"\b(?:tomorrow|tmrw|tmr|tomoz|tomorow)\b", t):
         found.append((m.start(), today + timedelta(days=1)))
     for m in re.finditer(DAY_RE, t):
         target = [d[:3] for d in DAYS].index(m.group(1)[:3])
@@ -58,7 +68,7 @@ def parse_window(text: str, now: datetime) -> tuple[datetime, datetime] | None:
     day = _day(text, now.date())
     if day is None:
         return None
-    t = text.lower()
+    t = re.sub(r"\b(?:noon|midday)\b", "12pm", text.lower())
     start, end = DAY_START, DAY_END
     for word, (s, e) in PARTS.items():
         if word in t:
@@ -67,12 +77,19 @@ def parse_window(text: str, now: datetime) -> tuple[datetime, datetime] | None:
     tz = now.tzinfo
     s = datetime.combine(day, time(start), tz)
     e = datetime.combine(day, time(min(end, 23)), tz)
-    if (m := re.search(r"\b(?:after|from)\s+" + num, t)) and (c := _clock(m)):
+    if (m := re.search(r"\b" + num + r"\s*(?:-|–|to|until|till)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?", t)) \
+            and (c1 := _clock(m)) and (c2 := _clock(_Groups(m.group(4), m.group(5), m.group(6) or m.group(3)))):
+        s, e = datetime.combine(day, c1, tz), datetime.combine(day, c2, tz)  # "10am-12pm", "2 to 4"
+    elif (m := re.search(r"\b(?:after|from)\s+" + num, t)) and (c := _clock(m)):
         s, e = datetime.combine(day, c, tz), datetime.combine(day, time(DAY_END), tz)
     elif (m := re.search(r"\bbefore\s+" + num, t)) and (c := _clock(m)):
         s, e = datetime.combine(day, time(DAY_START), tz), datetime.combine(day, c, tz)
     elif (m := re.search(r"\b(?:at|around)\s+" + num, t)) and (c := _clock(m)):
         s = datetime.combine(day, c, tz)
+        e = min(s + timedelta(hours=1), datetime.combine(day, time(23, 59), tz))
+    elif (m := re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)|\b(\d{1,2}):(\d{2})\b", t)) \
+            and (c := _clock(_Groups(m.group(1) or m.group(4), m.group(2) or m.group(5), m.group(3)))):
+        s = datetime.combine(day, c, tz)  # a bare clock time: "tomorrow 3pm", "tuesday 2:30"
         e = min(s + timedelta(hours=1), datetime.combine(day, time(23, 59), tz))
     return (s, e) if e > s else None
 
