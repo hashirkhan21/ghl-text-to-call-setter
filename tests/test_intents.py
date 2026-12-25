@@ -31,3 +31,14 @@ def test_help_keyword_only_when_bare():
     assert classify("HELP", NOW) == {"help"}
     assert classify("info?", NOW) == {"help"}
     assert "help" not in classify("can you help me pick a time?", NOW)
+
+
+def test_opt_out_written_as_a_sentence():
+    for text in ("stop texting me", "Please stop!", "remove me from your list", "wrong number",
+                 "Do not text me again", "I want to opt out", "leave me alone"):
+        assert classify(text, NOW) == {"opt_out"}, text
+
+
+def test_stop_calling_is_still_only_no_calls():
+    assert classify("please stop calling, text only", NOW) == {"no_calls"}
+    assert "opt_out" not in classify("Stop by my office Thursday at 3", NOW)

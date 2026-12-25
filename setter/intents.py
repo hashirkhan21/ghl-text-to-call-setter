@@ -7,6 +7,15 @@ from .timeparse import parse_window
 
 HELP = {"help", "info"}
 OPT_OUT = {"stop", "stopall", "unsubscribe", "cancel", "end", "quit", "optout", "opt out"}
+# Opt-outs written as a sentence. Carriers and the FCC expect "any reasonable" way of saying
+# stop to be honoured, not just the bare keyword. "Stop by Thursday" and "stop calling" don't match.
+OPT_OUT_PHRASES = [
+    r"\bstop (texting|txting|messaging|contacting|sending|emailing)\b",
+    r"^(please )?stop( it)?( now)?( please)?[.!]*$",
+    r"\b(don'?t|do not|never) (text|message|contact) me\b",
+    r"\bremove me\b", r"\btake me off\b", r"\bunsubscribe\b", r"\bopt(-| )?out\b",
+    r"\bleave me alone\b", r"\bwrong number\b", r"\blose my number\b",
+]
 NO_CALLS = [r"\bdon'?t call\b", r"\bdo not call\b", r"\bno calls?\b", r"\btext only\b", r"\bstop calling\b"]
 HUMAN = [r"\b(real |actual )?(person|human)\b", r"\bspeak (to|with) (someone|the coach|a coach)\b",
          r"\btalk (to|with) (someone|the coach|a coach)\b"]
@@ -20,6 +29,8 @@ def classify(text: str, now) -> set[str]:
     found: set[str] = set()
     if t.replace(".", "").replace("!", "") in OPT_OUT:
         return {"opt_out"}  # a bare STOP keyword ends all contact, nothing else matters
+    if any(re.search(p, t) for p in OPT_OUT_PHRASES):
+        return {"opt_out"}
     if t.replace(".", "").replace("?", "").replace("!", "") in HELP:
         return {"help"}  # bare HELP keyword: who's texting and how to stop ("can you help me" is not this)
     if any(re.search(p, t) for p in NO_CALLS):
