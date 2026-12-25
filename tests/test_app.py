@@ -53,7 +53,7 @@ def test_cost_math():
     r = Rates(0.01, 0.10, 0.5, 1.5)
     u = Usage(sms_segments=3, call_seconds=61, llm_input_tokens=2000, llm_output_tokens=1000)
     assert u.cost(r) == {"sms": 0.03, "voice": 0.2, "llm": 2.5, "total": 2.73}
-    assert sms_segments("x" * 160) == 1 and sms_segments("x" * 161) == 2 and sms_segments("é" * 71) == 2
+    assert sms_segments("x" * 160) == 1 and sms_segments("x" * 161) == 2 and sms_segments("ç" * 71) == 2
 
 
 def test_retell_function_and_call_ended(world):
@@ -150,3 +150,11 @@ def test_inbound_sms_tolerates_null_contact_and_non_text_message(world):
     assert c.post("/webhooks/ghl/inbound-sms", headers=h, json={"contact": None, "message": "hi"}).status_code == 200
     r = c.post("/webhooks/ghl/inbound-sms", headers=h, json={"phone": "+15550000001", "message": 5})
     assert r.status_code == 200
+
+
+def test_sms_segments_follow_the_gsm_alphabet():
+    assert sms_segments("é" * 160) == 1        # é is in GSM-7, so 160 still fit in one
+    assert sms_segments("[]" * 80) == 3         # [ and ] take two slots each: 320 -> 3 parts of 153
+    assert sms_segments("\U0001F600" * 36) == 2  # each emoji is 2 UTF-16 units: 72 > 70
+    assert sms_segments("Hi Jordan, it\u2019s Sam") == 1  # a curly quote switches to UCS-2, still short
+    assert sms_segments("x" * 69 + "\u2019") == 1 and sms_segments("x" * 70 + "\u2019") == 2
