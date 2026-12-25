@@ -134,3 +134,19 @@ def test_rep_takeover_webhook_cancels_the_queued_call(world):
     assert r.json()["result"] == "cancelled_1"
     assert client(world, NOW + timedelta(minutes=10))[0].post("/tasks/run-callbacks", headers=h).json()["results"] == []
     assert world[2].calls == []
+
+
+def test_malformed_webhooks_get_400_not_500(world):
+    c, h = client(world)
+    for path in ("/webhooks/ghl/inbound-sms", "/webhooks/ghl/appointment", "/webhooks/ghl/rep-takeover",
+                 "/webhooks/vapi", "/webhooks/retell/function", "/webhooks/retell/events"):
+        assert c.post(path, headers=h, json=[]).status_code == 400, path
+        bad = c.post(path, headers={**h, "Content-Type": "application/json"}, content=b"not json")
+        assert bad.status_code == 400, path
+
+
+def test_inbound_sms_tolerates_null_contact_and_non_text_message(world):
+    c, h = client(world)
+    assert c.post("/webhooks/ghl/inbound-sms", headers=h, json={"contact": None, "message": "hi"}).status_code == 200
+    r = c.post("/webhooks/ghl/inbound-sms", headers=h, json={"phone": "+15550000001", "message": 5})
+    assert r.status_code == 200

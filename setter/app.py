@@ -76,6 +76,17 @@ def create_app(engine: Engine | None = None, secret: str | None = None, clock=No
         eng().m.db.execute("select 1")
         return {"ok": True}
 
+    async def json_object(req: Request) -> dict:
+        """The request body as a JSON object, or a 400. A malformed webhook used to raise a 500,
+        which GHL and the voice platforms retry over and over."""
+        try:
+            body = await req.json()
+        except ValueError:
+            raise HTTPException(400, "body must be JSON") from None
+        if not isinstance(body, dict):
+            raise HTTPException(400, "body must be a JSON object")
+        return body
+
     def check(token: str | None, req: Request | None = None):
         token = token or (req.query_params.get("secret") if req else None)
         if not secret or not token or not hmac.compare_digest(token, secret):
@@ -84,17 +95,19 @@ def create_app(engine: Engine | None = None, secret: str | None = None, clock=No
     @app.post("/webhooks/ghl/inbound-sms")
     async def inbound_sms(req: Request, x_webhook_secret: str | None = Header(None)):
         check(x_webhook_secret, req)
-        body = await req.json()
-        phone = body.get("phone") or body.get("contact", {}).get("phone")
+        body = await json_object(req)
+        contact = body.get("contact") if isinstance(body.get("contact"), dict) else {}
+        phone = body.get("phone") or contact.get("phone")
         text = body.get("message") or body.get("body") or ""
         message_id = body.get("messageId") or body.get("message_id")
         if isinstance(text, dict):
             message_id = message_id or text.get("id")
             text = text.get("body", "")
+        text = text if isinstance(text, str) else str(text)
         if message_id and not eng().m.first_time(str(message_id)):
             return {"result": "duplicate_ignored"}  # a retried webhook must not queue or text twice
         try:
-            tz = body.get("timezone") or (body.get("contact") or {}).get("timezone")
+            tz = body.get("timezone") or contact.get("timezone")
             return {"result": eng().on_inbound_sms(phone, text, clock(), lead_timezone=tz)}
         except Exception:
             if message_id:
@@ -104,19 +117,20 @@ def create_app(engine: Engine | None = None, secret: str | None = None, clock=No
     @app.post("/webhooks/ghl/appointment")
     async def appointment(req: Request, x_webhook_secret: str | None = Header(None)):
         check(x_webhook_secret, req)
-        return {"result": eng().on_appointment_webhook(await req.json(), clock())}
+        return {"result": eng().on_appointment_webhook(await json_object(req), clock())}
 
     @app.post("/webhooks/ghl/rep-takeover")
     async def rep_takeover(req: Request, x_webhook_secret: str | None = Header(None)):
         check(x_webhook_secret, req)
-        body = await req.json()
-        cid = body.get("contact_id") or body.get("contactId") or (body.get("contact") or {}).get("id")
+        body = await json_object(req)
+        contact = body.get("contact") if isinstance(body.get("contact"), dict) else {}
+        cid = body.get("contact_id") or body.get("contactId") or contact.get("id")
         return {"result": eng().on_rep_takeover(cid, clock(), body.get("rep") or body.get("user"))}
 
     @app.post("/webhooks/vapi")
     async def vapi(req: Request, x_webhook_secret: str | None = Header(None)):
         check(x_webhook_secret, req)
-        payload = await req.json()
+        payload = await json_object(req)
         msg = payload.get("message", payload)
         if msg.get("type") == "tool-calls":
             phone, calls = parse_tool_calls(payload)
@@ -134,13 +148,13 @@ def create_app(engine: Engine | None = None, secret: str | None = None, clock=No
     @app.post("/webhooks/retell/function")
     async def retell_function(req: Request, x_webhook_secret: str | None = Header(None)):
         check(x_webhook_secret, req)
-        phone, name, args = parse_retell_function(await req.json())
+        phone, name, args = parse_retell_function(await json_object(req))
         return {"result": eng().handle_tool(phone, name, args, clock())}
 
     @app.post("/webhooks/retell/events")
     async def retell_events(req: Request, x_webhook_secret: str | None = Header(None)):
         check(x_webhook_secret, req)
-        ended = parse_retell_call_ended(await req.json())
+        ended = parse_retell_call_ended(await json_object(req))
         if ended:
             phone = ended.pop("phone")
             result = eng().on_call_ended(phone, clock(), ended.pop("seconds"), ended.pop("transcript"), **ended)
