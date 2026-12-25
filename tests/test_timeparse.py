@@ -30,3 +30,24 @@ def test_same_weekday_means_next_week_and_no_day_is_none():
 
 def test_last_day_named_wins():
     assert w("can't do Thursday, how about Friday morning?")[0].day == 8
+
+
+def test_minutes_are_kept():
+    w = parse_window("Thursday at 3:30", NOW)
+    assert (w[0].hour, w[0].minute) == (15, 30)
+    assert (w[1].hour, w[1].minute) == (16, 30)
+    assert describe(w) == "Thursday between 3:30pm and 4:30pm"
+    assert parse_window("Friday after 4:45pm", NOW)[0].minute == 45
+
+
+def test_a_number_that_is_not_a_time_does_not_crash():
+    # "around 30 min" used to raise ValueError (hour 30) inside the webhook.
+    w = parse_window("Thursday, around 30 min after lunch", NOW)
+    assert w is not None and (w[0].hour, w[1].hour) == (9, 19)
+    assert parse_window("wed before 25", NOW)[1].hour == 19
+    assert parse_window("sat at 13pm", NOW)[0].hour == 9
+
+
+def test_late_slot_stays_on_the_same_day():
+    s, e = parse_window("Friday at 11:30pm", NOW)
+    assert e.date() == s.date() and e > s

@@ -25,6 +25,19 @@ def _hour(num: str, ampm: str | None) -> int:
     return h
 
 
+def _clock(m: re.Match) -> time | None:
+    """The time in a matched "3", "3:30" or "3:30pm", or None if it isn't a clock time
+    (as in "around 30 min"), so a stray number never crashes the parse."""
+    hour, minute, ampm = m.group(1), m.group(2), m.group(3)
+    if ampm and int(hour) > 12:
+        return None
+    h = _hour(hour, ampm)
+    mins = int(minute) if minute else 0
+    if not (0 <= h <= 23 and 0 <= mins <= 59):
+        return None
+    return time(h, mins)
+
+
 def _day(text: str, today: date) -> date | None:
     """The LAST day named wins: "can't do Thursday, how about Friday" means Friday."""
     t = text.lower()
@@ -51,16 +64,16 @@ def parse_window(text: str, now: datetime) -> tuple[datetime, datetime] | None:
         if word in t:
             start, end = s, e
     num = r"(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?"
-    if m := re.search(r"\b(?:after|from)\s+" + num, t):
-        start, end = _hour(m.group(1), m.group(3)), DAY_END
-    elif m := re.search(r"\bbefore\s+" + num, t):
-        start, end = DAY_START, _hour(m.group(1), m.group(3))
-    elif m := re.search(r"\b(?:at|around)\s+" + num, t):
-        start = _hour(m.group(1), m.group(3))
-        end = start + 1
     tz = now.tzinfo
     s = datetime.combine(day, time(start), tz)
     e = datetime.combine(day, time(min(end, 23)), tz)
+    if (m := re.search(r"\b(?:after|from)\s+" + num, t)) and (c := _clock(m)):
+        s, e = datetime.combine(day, c, tz), datetime.combine(day, time(DAY_END), tz)
+    elif (m := re.search(r"\bbefore\s+" + num, t)) and (c := _clock(m)):
+        s, e = datetime.combine(day, time(DAY_START), tz), datetime.combine(day, c, tz)
+    elif (m := re.search(r"\b(?:at|around)\s+" + num, t)) and (c := _clock(m)):
+        s = datetime.combine(day, c, tz)
+        e = min(s + timedelta(hours=1), datetime.combine(day, time(23, 59), tz))
     return (s, e) if e > s else None
 
 
