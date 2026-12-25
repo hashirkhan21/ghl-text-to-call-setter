@@ -52,7 +52,7 @@ def _day(text: str, today: date) -> date | None:
     """The LAST day named wins: "can't do Thursday, how about Friday" means Friday."""
     t = text.lower()
     found: list[tuple[int, date]] = []
-    for m in re.finditer(r"\b(today|tonight)\b", t):
+    for m in re.finditer(r"\b(today|tonight|this (?:morning|afternoon|evening))\b", t):
         found.append((m.start(), today))
     for m in re.finditer(r"\b(?:tomorrow|tmrw|tmr|tomoz|tomorow)\b", t):
         found.append((m.start(), today + timedelta(days=1)))

@@ -66,3 +66,8 @@ def test_noon_tmrw_ranges_and_bare_clock_times():
     assert hours("tomorrow 2 to 4")[1:] == ("14:00", "16:00")
     assert hours("tomorrow 2:30")[1:] == ("14:30", "15:30")
     assert parse_window("tomorrow 3-2", NOW) is None  # backwards range: let the model ask
+
+
+def test_this_afternoon_means_today():
+    s, e = parse_window("this afternoon works", NOW)
+    assert s.date() == NOW.date() and (s.hour, e.hour) == (12, 17)
