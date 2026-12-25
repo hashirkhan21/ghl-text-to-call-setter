@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hmac
 import os
+import re
 from datetime import datetime, UTC
 
 import logging
@@ -32,6 +33,23 @@ from .voice import RetellClient, VapiClient, parse_retell_call_ended, parse_rete
 
 
 log = logging.getLogger("setter")
+
+
+class _HideSecretInAccessLog(logging.Filter):
+    """uvicorn's access log prints the full path, so a webhook sent with ?secret=... would put the
+    shared secret in every log line. Replace its value before the line is written."""
+
+    _SECRET = re.compile(r"(secret=)[^&\s\"]+", re.I)
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(self._SECRET.sub(r"\1***", a) if isinstance(a, str) else a for a in record.args)
+        if isinstance(record.msg, str):
+            record.msg = self._SECRET.sub(r"\1***", record.msg)
+        return True
+
+
+_ACCESS_FILTER = _HideSecretInAccessLog()
 
 
 def build_voice():
@@ -55,6 +73,9 @@ def build_engine() -> Engine:
 
 def create_app(engine: Engine | None = None, secret: str | None = None, clock=None) -> FastAPI:
     app = FastAPI(title="GHL text-to-call setter")
+    access = logging.getLogger("uvicorn.access")
+    if _ACCESS_FILTER not in access.filters:
+        access.addFilter(_ACCESS_FILTER)
     state = {"engine": engine}
     secret = secret if secret is not None else os.environ.get("WEBHOOK_SECRET", "")
     clock = clock or (lambda: datetime.now(UTC))

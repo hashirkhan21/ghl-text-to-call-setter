@@ -158,3 +158,16 @@ def test_sms_segments_follow_the_gsm_alphabet():
     assert sms_segments("\U0001F600" * 36) == 2  # each emoji is 2 UTF-16 units: 72 > 70
     assert sms_segments("Hi Jordan, it\u2019s Sam") == 1  # a curly quote switches to UCS-2, still short
     assert sms_segments("x" * 69 + "\u2019") == 1 and sms_segments("x" * 70 + "\u2019") == 2
+
+
+def test_secret_in_query_string_is_hidden_in_access_logs(world):
+    import logging
+
+    client(world)  # create_app installs the filter
+    access = logging.getLogger("uvicorn.access")
+    record = logging.LogRecord("uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d',
+                               ("1.2.3.4:5", "POST", "/webhooks/ghl/inbound-sms?secret=abc123&x=1", "1.1", 200),
+                               None)
+    for f in access.filters:
+        f.filter(record)
+    assert "abc123" not in record.getMessage() and "secret=***&x=1" in record.getMessage()
