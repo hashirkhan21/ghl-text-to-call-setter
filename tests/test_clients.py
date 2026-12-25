@@ -2,7 +2,7 @@
 import io
 import json
 import urllib.error
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from email.message import Message
 
 import pytest
@@ -129,3 +129,17 @@ def test_contact_read_for_the_takeover_tag(monkeypatch):
     seen = fake_urlopen(monkeypatch, {"contact": {"id": "c1", "tags": ["lead", "ai-setter-paused"]}})
     assert "ai-setter-paused" in client().contact("c1")["tags"]
     assert seen[0]["method"] == "GET" and seen[0]["url"] == "https://services.leadconnectorhq.com/contacts/c1"
+
+
+def test_retry_after_is_read_as_seconds_or_a_date_and_capped():
+    from email.utils import format_datetime
+
+    from setter.http import MAX_RETRY_WAIT, retry_after_seconds
+
+    assert retry_after_seconds("2") == 2
+    assert retry_after_seconds("0") == 0
+    assert retry_after_seconds("3600") == MAX_RETRY_WAIT
+    soon = format_datetime(datetime.now(UTC) + timedelta(seconds=10), usegmt=True)
+    assert 5 <= retry_after_seconds(soon) <= 10
+    for bad in [None, "", "soon", "-1", "nan", "Mon, 01 Jan 2001 00:00:00 GMT"]:
+        assert retry_after_seconds(bad) is None, bad
