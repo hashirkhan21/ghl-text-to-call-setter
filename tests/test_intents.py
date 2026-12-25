@@ -39,6 +39,12 @@ def test_opt_out_written_as_a_sentence():
         assert classify(text, NOW) == {"opt_out"}, text
 
 
+def test_opt_out_keywords_with_spaces_or_punctuation():
+    for text in ("STOP ALL", "Stop all.", "Opt-out", "REVOKE", "Quit!"):
+        assert classify(text, NOW) == {"opt_out"}, text
+    assert "opt_out" not in classify("the end of the week works", NOW)
+
+
 def test_stop_calling_is_still_only_no_calls():
     assert classify("please stop calling, text only", NOW) == {"no_calls"}
     assert "opt_out" not in classify("Stop by my office Thursday at 3", NOW)

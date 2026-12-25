@@ -6,7 +6,8 @@ import re
 from .timeparse import parse_window
 
 HELP = {"help", "info"}
-OPT_OUT = {"stop", "stopall", "unsubscribe", "cancel", "end", "quit", "optout", "opt out"}
+# Compared with spaces and end punctuation removed, so "STOP ALL" and "Opt-out." match too.
+OPT_OUT = {"stop", "stopall", "unsubscribe", "cancel", "end", "quit", "optout", "revoke"}
 # Opt-outs written as a sentence. Carriers and the FCC expect "any reasonable" way of saying
 # stop to be honoured, not just the bare keyword. "Stop by Thursday" and "stop calling" don't match.
 OPT_OUT_PHRASES = [
@@ -27,7 +28,7 @@ RESCHEDULE = [r"\breschedul", r"\bchange (my|the) (time|appointment|call)\b", r"
 def classify(text: str, now) -> set[str]:
     t = text.strip().lower()
     found: set[str] = set()
-    if t.replace(".", "").replace("!", "") in OPT_OUT:
+    if re.sub(r"[\s.!-]", "", t) in OPT_OUT:
         return {"opt_out"}  # a bare STOP keyword ends all contact, nothing else matters
     if any(re.search(p, t) for p in OPT_OUT_PHRASES):
         return {"opt_out"}
